@@ -1,0 +1,88 @@
+import * as Notifications from "expo-notifications";
+import { Platform } from "react-native";
+import { Settings } from "@/types";
+import { toDateTimeOnDate } from "./formatters";
+import { getBreakWarningTriggerSec } from "./timeCalculations";
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldPlaySound: false,
+    shouldSetBadge: false,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
+
+export async function requestNotificationPermissions() {
+  const current = await Notifications.getPermissionsAsync();
+  if (current.granted) {
+    return true;
+  }
+
+  const next = await Notifications.requestPermissionsAsync({
+    android: {
+      allowAlert: true,
+      allowBadge: false,
+      allowSound: false,
+    },
+  });
+
+  if (Platform.OS === "android") {
+    await Notifications.setNotificationChannelAsync("lock-in-default", {
+      name: "Lock-In",
+      importance: Notifications.AndroidImportance.DEFAULT,
+      sound: undefined,
+    });
+  }
+
+  return next.granted;
+}
+
+export async function scheduleAutoPunchOutNotification(date: string, settings: Settings) {
+  const triggerDate = toDateTimeOnDate(date, settings.workEndTime);
+  if (triggerDate <= new Date()) {
+    return null;
+  }
+
+  return Notifications.scheduleNotificationAsync({
+    content: {
+      title: "Lock-In",
+      body: "Your session has been automatically closed at Work End Time.",
+    },
+    trigger: {
+      channelId: "lock-in-default",
+      type: Notifications.SchedulableTriggerInputTypes.DATE,
+      date: triggerDate,
+    },
+  });
+}
+
+export async function scheduleBreakWarningNotification(params: {
+  breakUsedSec: number;
+  date: string;
+  settings: Settings;
+}) {
+  const triggerAtUsedSec = getBreakWarningTriggerSec(params.settings);
+  if (params.breakUsedSec > triggerAtUsedSec) {
+    return null;
+  }
+
+  const delaySeconds = params.breakUsedSec === triggerAtUsedSec
+    ? 1
+    : triggerAtUsedSec - params.breakUsedSec;
+  return Notifications.scheduleNotificationAsync({
+    content: {
+      title: "Break allowance",
+      body: `You have ${params.settings.breakWarningThresholdMinutes} minutes of break time remaining today.`,
+    },
+    trigger: {
+      channelId: "lock-in-default",
+      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+      seconds: Math.max(1, delaySeconds),
+    },
+  });
+}
+
+export async function cancelAllLockInNotifications() {
+  await Notifications.cancelAllScheduledNotificationsAsync();
+}

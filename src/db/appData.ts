@@ -1,0 +1,403 @@
+import { getDb, withTransaction } from "@/db/client";
+import { getSettings } from "@/db/settings";
+import { BreakRecord, LeaveType, OvertimeOffsetRecord, SessionRecord, Settings } from "@/types";
+import { formatMonthYearLabel, toIso } from "@/utils/formatters";
+import { calculateSessionMetrics, defaultSettings } from "@/utils/timeCalculations";
+
+type ExportSession = {
+  date: string;
+  punchIn: string | null;
+  punchOut: string | null;
+  isManual: boolean;
+  isAutoOut: boolean;
+  isPrimary: boolean;
+  settings: Settings;
+  breaks: Array<{
+    breakIn: string;
+    breakOut: string | null;
+  }>;
+};
+
+export type AppDataPayload = {
+  version: number;
+  exportedAt: string;
+  settings?: Settings;
+  sessions: ExportSession[];
+  paidLeaveDates: Array<{ date: string; leaveType: LeaveType }>;
+  workFromHomeDates: string[];
+  dayNotes: Array<{ date: string; note: string }>;
+  overtimeOffsets: Array<{
+    targetDate: string;
+    sourceYear: number;
+    appliedSeconds: number;
+    note?: string | null;
+  }>;
+};
+
+function safeParseSettings(value: string | null | undefined) {
+  if (!value) {
+    return defaultSettings();
+  }
+  try {
+    return JSON.parse(value) as Settings;
+  } catch {
+    return defaultSettings();
+  }
+}
+
+async function getBreaksBySessionId() {
+  const db = await getDb();
+  const breaks = await db.getAllAsync<BreakRecord>("SELECT * FROM breaks ORDER BY break_in ASC");
+  const grouped = new Map<number, BreakRecord[]>();
+  for (const item of breaks) {
+    const current = grouped.get(item.session_id) ?? [];
+    current.push(item);
+    grouped.set(item.session_id, current);
+  }
+  return grouped;
+}
+
+export async function exportAppData(): Promise<string> {
+  const db = await getDb();
+  const settings = await getSettings();
+  const [sessions, paidLeave, workFromHome, dayNotes, overtimeOffsets] = await Promise.all([
+    db.getAllAsync<SessionRecord>("SELECT * FROM sessions ORDER BY date ASC, created_at ASC"),
+    db.getAllAsync<{ date: string; leave_type?: LeaveType }>("SELECT date, leave_type FROM paid_leave_days ORDER BY date ASC"),
+    db.getAllAsync<{ date: string }>("SELECT date FROM work_from_home_days ORDER BY date ASC"),
+    db.getAllAsync<{ date: string; note: string }>("SELECT date, note FROM day_notes ORDER BY date ASC"),
+    db.getAllAsync<OvertimeOffsetRecord>("SELECT * FROM overtime_offsets ORDER BY target_date ASC, created_at ASC"),
+  ]);
+  const breaksBySessionId = await getBreaksBySessionId();
+
+  const payload: AppDataPayload = {
+    version: 1,
+    exportedAt: toIso(new Date()),
+    settings,
+    sessions: sessions.map((session) => ({
+      date: session.date,
+      punchIn: session.punch_in,
+      punchOut: session.punch_out,
+      isManual: session.is_manual === 1,
+      isAutoOut: session.is_auto_out === 1,
+      isPrimary: session.is_primary === 1,
+      settings: safeParseSettings(session.settings_snapshot),
+      breaks: (breaksBySessionId.get(session.id) ?? []).map((item) => ({
+        breakIn: item.break_in,
+        breakOut: item.break_out,
+      })),
+    })),
+    paidLeaveDates: paidLeave.map((item) => ({ date: item.date, leaveType: item.leave_type ?? "paid" })),
+    workFromHomeDates: workFromHome.map((item) => item.date),
+    dayNotes,
+    overtimeOffsets: overtimeOffsets.map((item) => ({
+      targetDate: item.target_date,
+      sourceYear: item.source_year,
+      appliedSeconds: item.applied_seconds,
+      note: item.note,
+    })),
+  };
+
+  return JSON.stringify(payload, null, 2);
+}
+
+function monthNameToNumber(name: string) {
+  const months = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+  ];
+  return months.indexOf(name.trim().toLowerCase()) + 1;
+}
+
+function normalizeTimeString(raw: string) {
+  const compact = raw.replace(/\s+/g, "").toLowerCase();
+  const match = compact.match(/^(\d{1,2}):(\d{2})(am|pm)?$/);
+  if (!match) {
+    throw new Error(`Could not read time "${raw}".`);
+  }
+  let hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const meridiem = match[3];
+  if (meridiem) {
+    if (hours === 12) {
+      hours = meridiem === "am" ? 0 : 12;
+    } else if (meridiem === "pm") {
+      hours += 12;
+    }
+  }
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+function buildIso(date: string, rawTime: string) {
+  return `${date}T${normalizeTimeString(rawTime)}:00`;
+}
+
+function parseLegacyTextImport(raw: string): AppDataPayload {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  let currentYear: number | null = null;
+  let currentMonth: number | null = null;
+  const sessions: ExportSession[] = [];
+  const paidLeaveDates: Array<{ date: string; leaveType: LeaveType }> = [];
+  const workFromHomeDates: string[] = [];
+
+  for (const line of lines) {
+    const headingMatch = line.match(/^([A-Za-z]+)\s+(\d{4})$/);
+    if (headingMatch) {
+      currentMonth = monthNameToNumber(headingMatch[1]);
+      currentYear = Number(headingMatch[2]);
+      if (!currentMonth) {
+        throw new Error(`Could not read month heading "${line}".`);
+      }
+      continue;
+    }
+
+    const dayLineMatch = line.match(/^(\d{1,2})\s*-\s*(.+)$/i);
+    if (!dayLineMatch) {
+      continue;
+    }
+    if (!currentMonth || !currentYear) {
+      throw new Error(`Add a month heading before day entries. Could not place "${line}".`);
+    }
+
+    const day = Number(dayLineMatch[1]);
+    const detail = dayLineMatch[2].trim();
+    const date = `${currentYear}-${String(currentMonth).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+
+    if (/^paid leave$/i.test(detail)) {
+      paidLeaveDates.push({ date, leaveType: "paid" });
+      continue;
+    }
+    if (/^work from home$/i.test(detail)) {
+      workFromHomeDates.push(date);
+      continue;
+    }
+
+    const timeRangeMatch = detail.match(/^(.+?)\s+to\s+(.+?)(\s*\(.*\))?$/i);
+    if (!timeRangeMatch) {
+      throw new Error(`Could not read session details for ${formatMonthYearLabel(`${currentYear}-${String(currentMonth).padStart(2, "0")}`)} ${day}.`);
+    }
+
+    const breakMatches = [...detail.matchAll(/\(([^()]+)\)/g)];
+    const breaks = breakMatches.map((match) => {
+      const parts = match[1].split(/\s*[-,]\s*/);
+      if (parts.length !== 2) {
+        throw new Error(`Could not read break "${match[1]}".`);
+      }
+      return {
+        breakIn: buildIso(date, parts[0]),
+        breakOut: buildIso(date, parts[1]),
+      };
+    });
+
+    const punchIn = buildIso(date, timeRangeMatch[1]);
+    const punchOut = buildIso(date, timeRangeMatch[2]);
+    sessions.push({
+      date,
+      punchIn,
+      punchOut,
+      isManual: false,
+      isAutoOut: normalizeTimeString(timeRangeMatch[2]) === "18:00",
+      isPrimary: true,
+      settings: defaultSettings(),
+      breaks,
+    });
+  }
+
+  return {
+    version: 1,
+    exportedAt: toIso(new Date()),
+    sessions,
+    paidLeaveDates,
+    workFromHomeDates,
+    dayNotes: [],
+    overtimeOffsets: [],
+  };
+}
+
+function normalizePayload(raw: string): AppDataPayload {
+  try {
+    const parsed = JSON.parse(raw) as Partial<AppDataPayload>;
+    if (parsed && Array.isArray(parsed.sessions)) {
+      return {
+        version: 1,
+        exportedAt: typeof parsed.exportedAt === "string" ? parsed.exportedAt : toIso(new Date()),
+        settings: parsed.settings,
+        sessions: parsed.sessions.map((session) => ({
+          date: session.date ?? "",
+          punchIn: session.punchIn ?? null,
+          punchOut: session.punchOut ?? null,
+          isManual: Boolean(session.isManual),
+          isAutoOut: Boolean(session.isAutoOut),
+          isPrimary: session.isPrimary !== false,
+          settings: session.settings ?? defaultSettings(),
+          breaks: Array.isArray(session.breaks)
+            ? session.breaks.map((item) => ({
+                breakIn: item.breakIn,
+                breakOut: item.breakOut ?? null,
+              }))
+            : [],
+        })),
+        paidLeaveDates: Array.isArray(parsed.paidLeaveDates)
+          ? parsed.paidLeaveDates.map((item) =>
+              typeof item === "string"
+                ? { date: item, leaveType: "paid" as LeaveType }
+                : {
+                    date: item.date ?? "",
+                    leaveType: item.leaveType === "casual"
+                      || item.leaveType === "sick"
+                      || item.leaveType === "half_day"
+                      || item.leaveType === "paid"
+                      || item.leaveType === "lop"
+                      ? item.leaveType
+                      : "paid",
+                  },
+            )
+          : [],
+        workFromHomeDates: Array.isArray(parsed.workFromHomeDates) ? parsed.workFromHomeDates : [],
+        dayNotes: Array.isArray(parsed.dayNotes) ? parsed.dayNotes : [],
+        overtimeOffsets: Array.isArray(parsed.overtimeOffsets) ? parsed.overtimeOffsets : [],
+      };
+    }
+  } catch {
+    return parseLegacyTextImport(raw);
+  }
+
+  return parseLegacyTextImport(raw);
+}
+
+export async function importAppData(raw: string, mode: "merge" | "replace" = "merge") {
+  const payload = normalizePayload(raw);
+  const currentSettings = await getSettings();
+  const importedDates = new Set<string>([
+    ...payload.sessions.map((item) => item.date),
+    ...payload.paidLeaveDates.map((item) => item.date),
+    ...payload.workFromHomeDates,
+    ...payload.dayNotes.map((item) => item.date),
+    ...payload.overtimeOffsets.map((item) => item.targetDate),
+  ]);
+
+  await withTransaction(async (db) => {
+    if (mode === "replace") {
+      await db.runAsync("DELETE FROM breaks");
+      await db.runAsync("DELETE FROM sessions");
+      await db.runAsync("DELETE FROM overtime_offsets");
+      await db.runAsync("DELETE FROM paid_leave_days");
+      await db.runAsync("DELETE FROM work_from_home_days");
+      await db.runAsync("DELETE FROM day_notes");
+      await db.runAsync("DELETE FROM audit_log");
+      await db.runAsync("DELETE FROM settings");
+    } else if (importedDates.size > 0) {
+      const placeholders = [...importedDates].map(() => "?").join(", ");
+      const values = [...importedDates];
+      const existingSessions = await db.getAllAsync<{ id: number }>(
+        `SELECT id FROM sessions WHERE date IN (${placeholders})`,
+        values,
+      );
+      if (existingSessions.length > 0) {
+        const sessionPlaceholders = existingSessions.map(() => "?").join(", ");
+        await db.runAsync(
+          `DELETE FROM breaks WHERE session_id IN (${sessionPlaceholders})`,
+          existingSessions.map((item) => item.id),
+        );
+      }
+      await db.runAsync(`DELETE FROM sessions WHERE date IN (${placeholders})`, values);
+      await db.runAsync(`DELETE FROM paid_leave_days WHERE date IN (${placeholders})`, values);
+      await db.runAsync(`DELETE FROM work_from_home_days WHERE date IN (${placeholders})`, values);
+      await db.runAsync(`DELETE FROM day_notes WHERE date IN (${placeholders})`, values);
+      await db.runAsync(`DELETE FROM overtime_offsets WHERE target_date IN (${placeholders})`, values);
+    }
+
+    const settingsToStore = payload.settings ?? currentSettings;
+    for (const [key, value] of Object.entries(settingsToStore)) {
+      await db.runAsync(
+        "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [key, JSON.stringify(value)],
+      );
+    }
+
+    const nowIso = toIso(new Date());
+    for (const leave of payload.paidLeaveDates) {
+      await db.runAsync("INSERT OR REPLACE INTO paid_leave_days (date, leave_type, created_at) VALUES (?, ?, ?)", [leave.date, leave.leaveType, nowIso]);
+    }
+    for (const date of payload.workFromHomeDates) {
+      await db.runAsync("INSERT OR IGNORE INTO work_from_home_days (date, created_at) VALUES (?, ?)", [date, nowIso]);
+    }
+    for (const note of payload.dayNotes) {
+      await db.runAsync(
+        `INSERT INTO day_notes (date, note, created_at, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(date) DO UPDATE SET note = excluded.note, updated_at = excluded.updated_at`,
+        [note.date, note.note.trim(), nowIso, nowIso],
+      );
+    }
+    for (const offset of payload.overtimeOffsets) {
+      await db.runAsync(
+        `INSERT INTO overtime_offsets (target_date, source_year, applied_seconds, note, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+        [offset.targetDate, offset.sourceYear, offset.appliedSeconds, offset.note ?? null, nowIso],
+      );
+    }
+
+    for (const session of payload.sessions) {
+      const sessionSettings = session.settings ?? payload.settings ?? currentSettings;
+      const calculations = session.punchIn && session.punchOut
+        ? calculateSessionMetrics({
+            date: session.date,
+            punchIn: session.punchIn,
+            punchOut: session.punchOut,
+            breaks: session.breaks.map((item) => ({
+              break_in: item.breakIn,
+              break_out: item.breakOut,
+            })),
+            settings: sessionSettings,
+          })
+        : {
+            workingHoursSec: 0,
+            overtimeSec: 0,
+            shortfallSec: 0,
+            breakDurationSec: 0,
+          };
+
+      const inserted = await db.runAsync(
+        `INSERT INTO sessions
+         (date, punch_in, punch_out, is_manual, is_auto_out, is_primary, settings_snapshot, working_hours_sec, overtime_sec, shortfall_sec, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          session.date,
+          session.punchIn,
+          session.punchOut,
+          session.isManual ? 1 : 0,
+          session.isAutoOut ? 1 : 0,
+          session.isPrimary ? 1 : 0,
+          JSON.stringify(sessionSettings),
+          calculations.workingHoursSec,
+          session.isPrimary ? calculations.overtimeSec : 0,
+          session.isPrimary ? calculations.shortfallSec : 0,
+          session.punchIn ?? nowIso,
+          session.punchOut ?? nowIso,
+        ],
+      );
+
+      for (const item of session.breaks) {
+        await db.runAsync(
+          `INSERT INTO breaks (session_id, break_in, break_out, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?)`,
+          [inserted.lastInsertRowId, item.breakIn, item.breakOut, item.breakIn, item.breakOut ?? item.breakIn],
+        );
+      }
+    }
+  });
+}

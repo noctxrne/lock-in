@@ -1,0 +1,57 @@
+import { useEffect, useMemo, useState } from "react";
+import { useAppContext } from "@/context/AppContext";
+import {
+  calculateBreakDurationSec,
+  calculateLateArrivalSec,
+  getBreakAllowanceUsedSec,
+  getBreakRemainingSec,
+  getRequiredPunchOutIso,
+} from "@/utils/timeCalculations";
+import { toIso } from "@/utils/formatters";
+
+export function useSessionStats() {
+  const { state } = useAppContext();
+  const [nowIso, setNowIso] = useState(() => toIso(new Date()));
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setNowIso(toIso(new Date()));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  return useMemo(() => {
+    const active = state.activeSession;
+    const breakDurationSec = active ? calculateBreakDurationSec(active.breaks, nowIso) : 0;
+    const lateArrivalSec = active ? calculateLateArrivalSec(active.date, active.punch_in, state.settings) : 0;
+    const breakAllowanceUsedSec = active
+      ? getBreakAllowanceUsedSec({
+          date: active.date,
+          punchIn: active.punch_in,
+          breaks: active.breaks,
+          settings: state.settings,
+          sessionEndFallback: nowIso,
+        })
+      : 0;
+    const requiredPunchOutIso = active
+      ? getRequiredPunchOutIso({
+          date: active.date,
+          punchIn: active.punch_in,
+          breaks: active.breaks,
+          settings: state.settings,
+          sessionEndFallback: nowIso,
+        })
+      : null;
+    const breakRemainingSec = getBreakRemainingSec(breakAllowanceUsedSec, state.settings);
+    return {
+      active,
+      breakAllowanceUsedSec,
+      breakDurationSec,
+      breakRemainingSec,
+      lateArrivalSec,
+      breakCount: active?.breaks.length ?? 0,
+      isOnBreak: active?.breaks.some((item) => !item.break_out) ?? false,
+      requiredPunchOutIso,
+    };
+  }, [nowIso, state.activeSession, state.settings]);
+}

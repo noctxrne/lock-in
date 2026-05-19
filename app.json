@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "Lock-In",
+    "slug": "lock-in",
+    "owner": "sakethtw2002",
+    "version": "1.0.0",
+    "icon": "./assets/app-icon.jpg",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "com.lockin.timetracker",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/app-icon.jpg",
+        "backgroundColor": "#111111"
+      },
+      "permissions": [
+        "POST_NOTIFICATIONS",
+        "POST_NOTIFICATIONS"
+      ],
+      "runtimeVersion": "1.0.0"
+    },
+    "plugins": [
+      "expo-sqlite",
+      "expo-notifications",
+      "@react-native-community/datetimepicker",
+      "expo-asset",
+      "expo-document-picker",
+      "expo-font"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "a4f73e74-c818-4409-889f-43fabbdf36ec"
+      }
+    },
+    "updates": {
+      "url": "https://u.expo.dev/a4f73e74-c818-4409-889f-43fabbdf36ec"
+    },
+    "ios": {
+      "runtimeVersion": {
+        "policy": "appVersion"
+      }
+    }
+  }
+}
