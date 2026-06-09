@@ -38,6 +38,10 @@
     "ios": {
       "runtimeVersion": {
         "policy": "appVersion"
+      },
+      "bundleIdentifier": "com.lockin.timetracker",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
       }
     }
   }
