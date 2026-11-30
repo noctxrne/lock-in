@@ -76,6 +76,7 @@ function RootNavigator() {
         initialRouteName="Punch"
         screenOptions={({ route }) => ({
           headerShown: false,
+          freezeOnBlur: true,
           tabBarStyle: {
             backgroundColor: tokens.colors.background.secondary,
             borderTopColor: tokens.colors.border,

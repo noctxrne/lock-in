@@ -67,6 +67,7 @@ export const SCHEMA_SQL = [
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_active_session_per_day
     ON sessions(date)
     WHERE punch_out IS NULL;`,
+  `CREATE INDEX IF NOT EXISTS idx_sessions_date ON sessions(date);`,
   `CREATE INDEX IF NOT EXISTS idx_breaks_session_id ON breaks(session_id);`,
   `CREATE INDEX IF NOT EXISTS idx_paid_leave_date ON paid_leave_days(date);`,
   `CREATE INDEX IF NOT EXISTS idx_work_from_home_date ON work_from_home_days(date);`,

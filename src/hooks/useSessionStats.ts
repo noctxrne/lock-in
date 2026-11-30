@@ -9,16 +9,22 @@ import {
 } from "@/utils/timeCalculations";
 import { toIso } from "@/utils/formatters";
 
-export function useSessionStats() {
+export function useSessionStats(currentDate?: Date) {
   const { state } = useAppContext();
-  const [nowIso, setNowIso] = useState(() => toIso(new Date()));
+  const [internalNow, setInternalNow] = useState(() => new Date());
 
   useEffect(() => {
+    if (currentDate) {
+      return;
+    }
     const interval = setInterval(() => {
-      setNowIso(toIso(new Date()));
+      setInternalNow(new Date());
     }, 1000);
     return () => clearInterval(interval);
-  }, []);
+  }, [currentDate]);
+
+  const now = currentDate ?? internalNow;
+  const nowIso = useMemo(() => toIso(now), [now]);
 
   return useMemo(() => {
     const active = state.activeSession;
@@ -57,5 +63,5 @@ export function useSessionStats() {
       isOnBreak: active?.breaks.some((item) => !item.break_out) ?? false,
       requiredPunchOutIso,
     };
-  }, [nowIso, state.activeSession, state.settings]);
+  }, [nowIso, state.activeSession, state.settings, state.activeLeaveType]);
 }

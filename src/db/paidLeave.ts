@@ -7,6 +7,22 @@ export async function listPaidLeaveDays() {
   return db.getAllAsync<DayCreditRecord>("SELECT * FROM paid_leave_days ORDER BY date DESC");
 }
 
+export async function listPaidLeaveDaysByMonth(monthKey: string) {
+  const db = await getDb();
+  return db.getAllAsync<DayCreditRecord>(
+    "SELECT * FROM paid_leave_days WHERE date >= ? AND date <= ? ORDER BY date DESC",
+    [`${monthKey}-01`, `${monthKey}-31`],
+  );
+}
+
+export async function listPaidLeaveDaysByYear(year: number) {
+  const db = await getDb();
+  return db.getAllAsync<DayCreditRecord>(
+    "SELECT * FROM paid_leave_days WHERE date >= ? AND date <= ? ORDER BY date DESC",
+    [`${year}-01-01`, `${year}-12-31`],
+  );
+}
+
 export async function getPaidLeaveByDate(date: string) {
   const db = await getDb();
   return db.getFirstAsync<DayCreditRecord>("SELECT * FROM paid_leave_days WHERE date = ?", [date]);

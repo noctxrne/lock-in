@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Feather } from "@expo/vector-icons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { AuditLogRecord } from "@/types";
@@ -7,7 +7,7 @@ import { Badge } from "./Badge";
 import { useAppContext } from "@/context/AppContext";
 import { useThemeTokens } from "@/theme";
 
-export function AuditRow({ item }: { item: AuditLogRecord }) {
+export const AuditRow = memo(function AuditRow({ item }: { item: AuditLogRecord }) {
   const [expanded, setExpanded] = useState(false);
   const { state } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
@@ -44,7 +44,7 @@ export function AuditRow({ item }: { item: AuditLogRecord }) {
       ) : null}
     </Pressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {

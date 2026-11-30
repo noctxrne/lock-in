@@ -25,7 +25,10 @@ export async function appendAuditLog(payload: {
   });
 }
 
-export async function listAuditLogs(): Promise<AuditLogRecord[]> {
+export async function listAuditLogs(limit = 100): Promise<AuditLogRecord[]> {
   const db = await getDb();
-  return db.getAllAsync<AuditLogRecord>("SELECT * FROM audit_log ORDER BY timestamp DESC");
+  return db.getAllAsync<AuditLogRecord>(
+    "SELECT * FROM audit_log ORDER BY timestamp DESC LIMIT ?",
+    [limit],
+  );
 }

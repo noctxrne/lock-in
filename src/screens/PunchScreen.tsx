@@ -9,6 +9,8 @@ import { formatClock, formatDuration, formatFullDate, formatTime, parseLocalDate
 
 export function PunchScreen() {
   const { state, actions } = useAppContext();
+  const tokens = useThemeTokens(state.settings.darkMode);
+  const [now, setNow] = useState(new Date());
   const {
     active,
     breakCount,
@@ -17,9 +19,7 @@ export function PunchScreen() {
     isOnBreak,
     lateArrivalSec,
     requiredPunchOutIso,
-  } = useSessionStats();
-  const tokens = useThemeTokens(state.settings.darkMode);
-  const [now, setNow] = useState(new Date());
+  } = useSessionStats(now);
   const [showRequiredPunchOut, setShowRequiredPunchOut] = useState(false);
   const isHalfDay = state.activeLeaveType === "half_day" || state.activeLeaveType === "half_day_morning" || state.activeLeaveType === "half_day_afternoon";
   const breakAllowanceSec = isHalfDay
