@@ -603,12 +603,19 @@ export function HistoryScreen() {
             setDayTypeModalDate(null);
             applyDayType(dayTypeModalDate, "sick");
           }} />
-          <PunchButton size="compact" label="Half Day" variant="secondary" onPress={() => {
+          <PunchButton size="compact" label="Half Day (Morning Off)" variant="secondary" onPress={() => {
             if (!dayTypeModalDate) {
               return;
             }
             setDayTypeModalDate(null);
-            applyDayType(dayTypeModalDate, "half_day");
+            applyDayType(dayTypeModalDate, "half_day_morning");
+          }} />
+          <PunchButton size="compact" label="Half Day (Afternoon Off)" variant="secondary" onPress={() => {
+            if (!dayTypeModalDate) {
+              return;
+            }
+            setDayTypeModalDate(null);
+            applyDayType(dayTypeModalDate, "half_day_afternoon");
           }} />
           <PunchButton size="compact" label="Normal Paid Leave" variant="secondary" onPress={() => {
             if (!dayTypeModalDate) {

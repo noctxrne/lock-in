@@ -8,6 +8,10 @@ export function getLeaveTypeLabel(leaveType: LeaveType) {
       return "Sick Leave";
     case "half_day":
       return "Half Day";
+    case "half_day_morning":
+      return "Half Day (Morning Off)";
+    case "half_day_afternoon":
+      return "Half Day (Afternoon Off)";
     case "paid":
       return "Normal Paid Leave";
     case "lop":
@@ -24,6 +28,8 @@ export function getLeaveTypeShortLabel(leaveType: LeaveType) {
     case "sick":
       return "SL";
     case "half_day":
+    case "half_day_morning":
+    case "half_day_afternoon":
       return "HD";
     case "paid":
       return "PL";
@@ -41,6 +47,8 @@ export function getLeaveTypeColor(leaveType: LeaveType) {
     case "sick":
       return "#A78BFA";
     case "half_day":
+    case "half_day_morning":
+    case "half_day_afternoon":
       return "#8B5CF6";
     case "paid":
       return "#C084FC";
@@ -58,6 +66,8 @@ export function getLeaveTypeTint(leaveType: LeaveType, darkMode: boolean) {
     case "sick":
       return darkMode ? "rgba(167, 139, 250, 0.20)" : "rgba(167, 139, 250, 0.14)";
     case "half_day":
+    case "half_day_morning":
+    case "half_day_afternoon":
       return darkMode ? "rgba(139, 92, 246, 0.20)" : "rgba(139, 92, 246, 0.12)";
     case "paid":
       return darkMode ? "rgba(192, 132, 252, 0.20)" : "rgba(192, 132, 252, 0.12)";
@@ -69,14 +79,14 @@ export function getLeaveTypeTint(leaveType: LeaveType, darkMode: boolean) {
 }
 
 export function getLeaveCreditedWorkSec(leaveType: LeaveType, requiredWorkSec: number) {
-  if (leaveType === "half_day") {
+  if (leaveType === "half_day" || leaveType === "half_day_morning" || leaveType === "half_day_afternoon") {
     return Math.floor(requiredWorkSec / 2);
   }
   return 0;
 }
 
 export function getCasualLeaveUsage(leaveType: LeaveType) {
-  return leaveType === "casual" ? 1 : leaveType === "half_day" ? 0.5 : 0;
+  return leaveType === "casual" ? 1 : (leaveType === "half_day" || leaveType === "half_day_morning" || leaveType === "half_day_afternoon") ? 0.5 : 0;
 }
 
 export function getSickLeaveUsage(leaveType: LeaveType) {

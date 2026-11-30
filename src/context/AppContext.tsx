@@ -3,6 +3,7 @@ import { InteractionManager } from "react-native";
 import { listAuditLogs } from "@/db/audit";
 import { saveDayNote } from "@/db/dayNotes";
 import { getSettings, updateSetting, updateSettings } from "@/db/settings";
+import { getPaidLeaveByDate } from "@/db/paidLeave";
 import {
   applyOvertime,
   breakIn,
@@ -46,6 +47,7 @@ type AppState = {
   selectedReportYear: number;
   reportSummary: ReportSummary | null;
   reportYears: number[];
+  activeLeaveType: LeaveType | null;
   toasts: ToastMessage[];
   notificationPermissionGranted: boolean;
 };
@@ -89,6 +91,7 @@ type Action =
   | { type: "SET_ACTIVE_SESSION"; payload: SessionWithBreaks | null }
   | { type: "SET_AUDIT_LOGS"; payload: AuditLogRecord[] }
   | { type: "SET_MONTH_KEY"; payload: string }
+  | { type: "SET_ACTIVE_LEAVE_TYPE"; payload: LeaveType | null }
   | { type: "SET_DAY_SUMMARIES"; payload: DaySummary[] }
   | { type: "SET_REPORT_YEAR"; payload: number }
   | { type: "SET_REPORT_SUMMARY"; payload: ReportSummary | null }
@@ -113,6 +116,8 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, auditLogs: action.payload };
     case "SET_MONTH_KEY":
       return { ...state, monthKey: action.payload };
+    case "SET_ACTIVE_LEAVE_TYPE":
+      return { ...state, activeLeaveType: action.payload };
     case "SET_DAY_SUMMARIES":
       return { ...state, daySummaries: action.payload };
     case "SET_REPORT_YEAR":
@@ -144,6 +149,7 @@ const initialState: AppState = {
   selectedReportYear: initialReportYear,
   reportSummary: null,
   reportYears: [initialReportYear],
+  activeLeaveType: null,
   toasts: [],
   notificationPermissionGranted: false,
 };
@@ -183,17 +189,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         pushToast("info", "An open session was auto-closed at Work End Time.");
       }
 
-      const [settings, sessions, activeSession, auditLogs] = await Promise.all([
+      const [settings, sessions, activeSession, auditLogs, todayLeave] = await Promise.all([
         getSettings(),
         getSessions(),
         getActiveSession(),
         listAuditLogs(),
+        getPaidLeaveByDate(getTodayDateKey(new Date())),
       ]);
 
       dispatch({ type: "SET_SETTINGS", payload: settings });
       dispatch({ type: "SET_SESSIONS", payload: sessions });
       dispatch({ type: "SET_ACTIVE_SESSION", payload: activeSession });
       dispatch({ type: "SET_AUDIT_LOGS", payload: auditLogs });
+      dispatch({ type: "SET_ACTIVE_LEAVE_TYPE", payload: todayLeave?.leave_type as LeaveType ?? null });
 
       await Promise.all([loadMonth(state.monthKey), loadReport(state.selectedReportYear)]);
     } catch (error) {
@@ -236,13 +244,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       breaks: active.breaks,
       settings: state.settings,
       sessionEndFallback: null,
+      isHalfDayMorning: state.activeLeaveType === "half_day_morning",
     });
+    const isHalfDay = state.activeLeaveType === "half_day" || state.activeLeaveType === "half_day_morning" || state.activeLeaveType === "half_day_afternoon";
     if (state.notificationPermissionGranted) {
       await scheduleAutoPunchOutNotification(active.date, state.settings);
       await scheduleBreakWarningNotification({
         breakUsedSec,
         date: active.date,
         settings: state.settings,
+        isHalfDay,
       });
     } else {
       pushToast("info", "Notifications are off, so Lock-In will use in-app reminders.");

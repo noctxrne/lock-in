@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Screen } from "@/components/Screen";
 import { PunchButton } from "@/components/PunchButton";
 import { useAppContext } from "@/context/AppContext";
@@ -21,7 +21,10 @@ export function PunchScreen() {
   const tokens = useThemeTokens(state.settings.darkMode);
   const [now, setNow] = useState(new Date());
   const [showRequiredPunchOut, setShowRequiredPunchOut] = useState(false);
-  const breakAllowanceSec = state.settings.breakAllowanceMinutes * 60;
+  const isHalfDay = state.activeLeaveType === "half_day" || state.activeLeaveType === "half_day_morning" || state.activeLeaveType === "half_day_afternoon";
+  const breakAllowanceSec = isHalfDay
+    ? (state.settings.breakAllowanceMinutes * 60) / 2
+    : state.settings.breakAllowanceMinutes * 60;
 
   useEffect(() => {
     const interval = setInterval(() => setNow(new Date()), 1000);
@@ -144,7 +147,7 @@ export function PunchScreen() {
                 <Text style={{ color: tokens.colors.text.secondary }}>Left {formatDuration(breakRemainingSec)}</Text>
               </View>
             </View>
-            <View style={styles.breakList}>
+            <ScrollView style={styles.breakListScroll} contentContainerStyle={styles.breakList}>
               {active.breaks.map((item, index) => (
                 <View
                   key={`${item.id}-${index}`}
@@ -156,7 +159,7 @@ export function PunchScreen() {
                   </Text>
                 </View>
               ))}
-            </View>
+            </ScrollView>
           </View>
         </View>
       ) : null}
@@ -259,6 +262,10 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+  },
+  breakListScroll: {
+    maxHeight: 120,
+    marginTop: 4,
   },
   breakList: {
     gap: 7,

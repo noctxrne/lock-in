@@ -5,8 +5,9 @@ import { PunchButton } from "@/components/PunchButton";
 import { SessionCard } from "@/components/SessionCard";
 import { useAppContext } from "@/context/AppContext";
 import { useThemeTokens } from "@/theme";
+import { LeaveType } from "@/types";
 import { formatCompactDuration, formatSignedDuration, getMonthKey } from "@/utils/formatters";
-import { formatLeaveAmount, getLeaveTypeColor, getLeaveTypeLabel } from "@/utils/leaveUtils";
+import { formatLeaveAmount, getLeaveTypeColor, getLeaveTypeLabel, getCasualLeaveUsage, getSickLeaveUsage } from "@/utils/leaveUtils";
 
 const EMPTY_VALUE = "--";
 
@@ -53,11 +54,11 @@ export function MonthlyListSubView({
   const daysPresentValue = isFutureMonth ? EMPTY_VALUE : String(totals.presentDays);
   const monthNetValue = isFutureMonth ? EMPTY_VALUE : formatSignedDuration(netSec);
   const monthCasualTaken = state.daySummaries.reduce(
-    (sum, item) => sum + (item.isPaidLeave && (item.paidLeaveType === "casual" || item.paidLeaveType === "half_day") ? 1 : 0),
+    (sum, item) => sum + (item.isPaidLeave ? getCasualLeaveUsage(item.paidLeaveType as LeaveType) : 0),
     0,
   );
   const monthSickTaken = state.daySummaries.reduce(
-    (sum, item) => sum + (item.isPaidLeave && item.paidLeaveType === "sick" ? 1 : 0),
+    (sum, item) => sum + (item.isPaidLeave ? getSickLeaveUsage(item.paidLeaveType as LeaveType) : 0),
     0,
   );
   const selectedMonthIndex = Math.max(0, Number(state.monthKey.slice(5, 7)) - 1);

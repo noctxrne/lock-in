@@ -35,14 +35,22 @@ export function calculateLateArrivalSec(
   date: string,
   punchIn: string | null,
   settings: Settings,
+  isHalfDayMorning: boolean = false,
 ) {
   if (!punchIn) {
     return 0;
   }
 
   const workStart = toDateTimeOnDate(date, settings.workStartTime);
+  let expectedStartSec = workStart.getTime();
+  if (isHalfDayMorning) {
+    const requiredSec = Math.round(settings.requiredWorkHours * 3600);
+    const breakSec = settings.breakAllowanceMinutes * 60;
+    expectedStartSec += (requiredSec / 2 + breakSec / 2) * 1000;
+  }
+
   const actualIn = parseLocalDateTime(punchIn);
-  return Math.max(0, Math.floor((actualIn.getTime() - workStart.getTime()) / 1000));
+  return Math.max(0, Math.floor((actualIn.getTime() - expectedStartSec) / 1000));
 }
 
 export function getBreakAllowanceUsedSec({
@@ -51,15 +59,17 @@ export function getBreakAllowanceUsedSec({
   breaks,
   settings,
   sessionEndFallback,
+  isHalfDayMorning = false,
 }: {
   date: string;
   punchIn: string | null;
   breaks: Array<Pick<BreakRecord, "break_in" | "break_out">>;
   settings: Settings;
   sessionEndFallback?: string | null;
+  isHalfDayMorning?: boolean;
 }) {
   const breakDurationSec = calculateBreakDurationSec(breaks, sessionEndFallback);
-  const lateArrivalSec = calculateLateArrivalSec(date, punchIn, settings);
+  const lateArrivalSec = calculateLateArrivalSec(date, punchIn, settings, isHalfDayMorning);
   return breakDurationSec + lateArrivalSec;
 }
 
@@ -69,12 +79,14 @@ export function getRequiredPunchOutIso({
   breaks,
   settings,
   sessionEndFallback,
+  isHalfDay = false,
 }: {
   date: string;
   punchIn: string | null;
   breaks: Array<Pick<BreakRecord, "break_in" | "break_out">>;
   settings: Settings;
   sessionEndFallback?: string | null;
+  isHalfDay?: boolean;
 }) {
   if (!punchIn) {
     return null;
@@ -85,7 +97,8 @@ export function getRequiredPunchOutIso({
   const effectiveStart = new Date(Math.max(actualIn.getTime(), workStart.getTime()));
   const breakDurationSec = calculateBreakDurationSec(breaks, sessionEndFallback);
   const requiredSec = Math.round(settings.requiredWorkHours * 3600);
-  return toIso(new Date(effectiveStart.getTime() + (requiredSec + breakDurationSec) * 1000));
+  const effectiveRequiredSec = isHalfDay ? Math.round(requiredSec / 2) : requiredSec;
+  return toIso(new Date(effectiveStart.getTime() + (effectiveRequiredSec + breakDurationSec) * 1000));
 }
 
 export function calculateSessionMetrics({
@@ -94,12 +107,14 @@ export function calculateSessionMetrics({
   punchOut,
   breaks,
   settings,
+  isHalfDay = false,
 }: {
   date: string;
   punchIn: string;
   punchOut: string;
   breaks: Array<Pick<BreakRecord, "break_in" | "break_out">>;
   settings: Settings;
+  isHalfDay?: boolean;
 }): SessionCalculation {
   const workStart = toDateTimeOnDate(date, settings.workStartTime);
   const workEnd = toDateTimeOnDate(date, settings.workEndTime);
@@ -114,11 +129,12 @@ export function calculateSessionMetrics({
   const breakDurationSec = calculateBreakDurationSec(breaks, punchOut);
   const workingHoursSec = Math.max(0, grossDurationSec - breakDurationSec);
   const requiredSec = Math.round(settings.requiredWorkHours * 3600);
+  const effectiveRequiredSec = isHalfDay ? Math.round(requiredSec / 2) : requiredSec;
 
   return {
     workingHoursSec,
-    overtimeSec: Math.max(0, workingHoursSec - requiredSec),
-    shortfallSec: Math.max(0, requiredSec - workingHoursSec),
+    overtimeSec: Math.max(0, workingHoursSec - effectiveRequiredSec),
+    shortfallSec: Math.max(0, effectiveRequiredSec - workingHoursSec),
     breakDurationSec,
   };
 }
@@ -128,13 +144,17 @@ export function shouldAutoPunchOut(sessionDate: string, settings: Settings, now 
   return now.getTime() >= workEnd.getTime() || getTodayDateKey(now) > sessionDate;
 }
 
-export function getBreakRemainingSec(usedSec: number, settings: Settings) {
-  return Math.max(0, settings.breakAllowanceMinutes * 60 - usedSec);
+export function getBreakRemainingSec(usedSec: number, settings: Settings, isHalfDay = false) {
+  const allowedSec = settings.breakAllowanceMinutes * 60;
+  const effectiveAllowedSec = isHalfDay ? allowedSec / 2 : allowedSec;
+  return Math.max(0, effectiveAllowedSec - usedSec);
 }
 
-export function getBreakWarningTriggerSec(settings: Settings) {
+export function getBreakWarningTriggerSec(settings: Settings, isHalfDay = false) {
+  const allowedSec = settings.breakAllowanceMinutes * 60;
+  const effectiveAllowedSec = isHalfDay ? allowedSec / 2 : allowedSec;
   return Math.max(
     0,
-    settings.breakAllowanceMinutes * 60 - settings.breakWarningThresholdMinutes * 60,
+    effectiveAllowedSec - settings.breakWarningThresholdMinutes * 60,
   );
 }

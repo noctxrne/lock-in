@@ -124,12 +124,16 @@ async function recalculateSessionStats(sessionId: number) {
     [sessionId],
   );
   const settings = getSessionSettingsSnapshot(session);
+  const paidLeave = await getPaidLeaveByDate(session.date);
+  const isHalfDay = paidLeave?.leave_type === "half_day" || paidLeave?.leave_type === "half_day_morning" || paidLeave?.leave_type === "half_day_afternoon";
+
   const calculations = calculateSessionMetrics({
     date: session.date,
     punchIn: session.punch_in,
     punchOut: session.punch_out,
     breaks,
     settings,
+    isHalfDay,
   });
 
   await withTransaction(async (tx) => {
@@ -175,7 +179,7 @@ export async function punchIn() {
   const now = new Date();
   const date = getTodayDateKey(now);
   const paidLeave = await getPaidLeaveByDate(date);
-  if (paidLeave) {
+  if (paidLeave && !paidLeave.leave_type?.startsWith("half_day")) {
     throw new Error("This date is marked as paid leave. Remove it before punching in.");
   }
   const existingForDate = (await getSessions()).filter((session) => session.date === date);
@@ -566,12 +570,12 @@ export async function getDaySummaries(monthKey: string): Promise<DaySummary[]> {
     const paidLeave = paidLeaveDays.find((item) => item.date === date);
     const hasWorkFromHomeLabel = workFromHomeDates.has(date);
     const usesWorkFromHomeCredit = hasWorkFromHomeLabel && daySessions.length === 0 && !primary;
+    const isHalfDay = paidLeave?.leave_type === "half_day" || paidLeave?.leave_type === "half_day_morning" || paidLeave?.leave_type === "half_day_afternoon";
+    const isFullDayLeave = Boolean(paidLeave) && !isHalfDay;
     const leaveCreditedWorkSec = paidLeave ? getLeaveCreditedWorkSec(paidLeave.leave_type as LeaveType, creditedWorkSec) : 0;
     const totalWorkingHoursSec = usesWorkFromHomeCredit
       ? creditedWorkSec
-      : leaveCreditedWorkSec > 0
-        ? leaveCreditedWorkSec
-      : primaryMetrics?.workingHoursSec ?? 0;
+      : (primaryMetrics?.workingHoursSec ?? 0) + leaveCreditedWorkSec;
     runningTotal += totalWorkingHoursSec;
     summaries.push({
       date,
@@ -582,8 +586,8 @@ export async function getDaySummaries(monthKey: string): Promise<DaySummary[]> {
       isWorkFromHome: hasWorkFromHomeLabel,
       note: notesByDate.get(date) ?? null,
       totalWorkingHoursSec,
-      overtimeSec: usesWorkFromHomeCredit || leaveCreditedWorkSec > 0 ? 0 : primaryMetrics?.overtimeSec ?? 0,
-      shortfallSec: usesWorkFromHomeCredit || leaveCreditedWorkSec > 0 ? 0 : primaryMetrics?.shortfallSec ?? 0,
+      overtimeSec: usesWorkFromHomeCredit || isFullDayLeave ? 0 : primaryMetrics?.overtimeSec ?? 0,
+      shortfallSec: usesWorkFromHomeCredit || isFullDayLeave ? 0 : primaryMetrics?.shortfallSec ?? (isHalfDay ? Math.floor(creditedWorkSec / 2) : 0),
       presentDaysInMonth: presentDays,
       monthRunningTotalSec: runningTotal,
       offsetAppliedSec: getOffsetAppliedForDate(offsets, date),
@@ -710,10 +714,11 @@ export async function getReportSummary(year: number): Promise<ReportSummary> {
       return sum + creditedWorkSec;
     }
     const leaveType = paidLeaveInYear.find((item) => item.date === date)?.leave_type as LeaveType | undefined;
-    if (leaveType && !session) {
+    if (leaveType && !session && leaveType !== "half_day" && leaveType !== "half_day_morning" && leaveType !== "half_day_afternoon") {
       return sum + getLeaveCreditedWorkSec(leaveType, creditedWorkSec);
     }
-    return sum + (session ? getStoredSessionMetrics(session).workingHoursSec : 0);
+    const leaveCredit = leaveType ? getLeaveCreditedWorkSec(leaveType, creditedWorkSec) : 0;
+    return sum + leaveCredit + (session ? getStoredSessionMetrics(session).workingHoursSec : 0);
   }, 0);
   const totalDaysWorked = new Set<string>([
     ...primarySessions.map((item) => item.date),
@@ -724,7 +729,7 @@ export async function getReportSummary(year: number): Promise<ReportSummary> {
     const monthSessions = primarySessions.filter((item) => item.date.startsWith(month));
     const monthSessionDates = new Set(monthSessions.map((item) => item.date));
     const monthWorkFromHomeDates = [...workFromHomeDates].filter((date) => date.startsWith(month) && !monthSessionDates.has(date));
-    const monthHalfDayCount = paidLeaveInYear.filter((item) => item.date.startsWith(month) && item.leave_type === "half_day" && !monthSessionDates.has(item.date)).length;
+    const monthHalfDayCount = paidLeaveInYear.filter((item) => item.date.startsWith(month) && (item.leave_type === "half_day" || item.leave_type === "half_day_morning" || item.leave_type === "half_day_afternoon")).length;
     const overtimeSec = monthSessions.reduce((sum, item) => sum + getStoredSessionMetrics(item).overtimeSec, 0);
     const shortfallSec = monthSessions.reduce((sum, item) => sum + getStoredSessionMetrics(item).shortfallSec, 0);
     return {

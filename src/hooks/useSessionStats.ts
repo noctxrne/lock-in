@@ -23,7 +23,9 @@ export function useSessionStats() {
   return useMemo(() => {
     const active = state.activeSession;
     const breakDurationSec = active ? calculateBreakDurationSec(active.breaks, nowIso) : 0;
-    const lateArrivalSec = active ? calculateLateArrivalSec(active.date, active.punch_in, state.settings) : 0;
+    const isHalfDay = state.activeLeaveType === "half_day" || state.activeLeaveType === "half_day_morning" || state.activeLeaveType === "half_day_afternoon";
+    const isHalfDayMorning = state.activeLeaveType === "half_day_morning";
+    const lateArrivalSec = active ? calculateLateArrivalSec(active.date, active.punch_in, state.settings, isHalfDayMorning) : 0;
     const breakAllowanceUsedSec = active
       ? getBreakAllowanceUsedSec({
           date: active.date,
@@ -31,6 +33,7 @@ export function useSessionStats() {
           breaks: active.breaks,
           settings: state.settings,
           sessionEndFallback: nowIso,
+          isHalfDayMorning,
         })
       : 0;
     const requiredPunchOutIso = active
@@ -40,9 +43,10 @@ export function useSessionStats() {
           breaks: active.breaks,
           settings: state.settings,
           sessionEndFallback: nowIso,
+          isHalfDay,
         })
       : null;
-    const breakRemainingSec = getBreakRemainingSec(breakAllowanceUsedSec, state.settings);
+    const breakRemainingSec = getBreakRemainingSec(breakAllowanceUsedSec, state.settings, isHalfDay);
     return {
       active,
       breakAllowanceUsedSec,

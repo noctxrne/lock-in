@@ -61,8 +61,9 @@ export async function scheduleBreakWarningNotification(params: {
   breakUsedSec: number;
   date: string;
   settings: Settings;
+  isHalfDay?: boolean;
 }) {
-  const triggerAtUsedSec = getBreakWarningTriggerSec(params.settings);
+  const triggerAtUsedSec = getBreakWarningTriggerSec(params.settings, params.isHalfDay);
   if (params.breakUsedSec > triggerAtUsedSec) {
     return null;
   }
