@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { DaySummary } from "@/types";
 import { useAppContext } from "@/context/AppContext";
@@ -7,6 +7,152 @@ import { getLeaveTypeColor, getLeaveTypeShortLabel, getLeaveTypeTint } from "@/u
 
 const sessionNonPrimaryIcon = require("../../assets/calendar-icons/session-nonprimary.png");
 const noteMarkerIcon = require("../../assets/calendar-icons/bookmark.png");
+
+type DayCellProps = {
+  day: number | null;
+  date: string;
+  selected: boolean;
+  summary: DaySummary | undefined;
+  darkMode: boolean;
+  tokens: ReturnType<typeof useThemeTokens>;
+  onSelect: (date: string) => void;
+};
+
+const CalendarDayCell = memo(function CalendarDayCell({
+  day,
+  date,
+  selected,
+  summary,
+  darkMode,
+  tokens,
+  onSelect,
+}: DayCellProps) {
+  if (!day) {
+    return (
+      <View style={styles.gridCell}>
+        <View style={styles.dayShell} />
+      </View>
+    );
+  }
+
+  const hasAnySession = (summary?.sessions.length ?? 0) > 0;
+  const hasActiveSession = summary?.sessions.some((item) => !item.punch_out) ?? false;
+  const isOnTarget = hasAnySession
+    && !summary?.primarySession
+    ? false
+    : hasAnySession
+      && !hasActiveSession
+      && !summary?.isPaidLeave
+      && !summary?.isWorkFromHome
+      && !summary?.shortfallSec
+      && !summary?.overtimeSec;
+  const cornerMarker = hasAnySession && !summary?.primarySession
+    ? sessionNonPrimaryIcon
+    : summary?.note
+      ? noteMarkerIcon
+      : null;
+  const statusLabel = hasAnySession && !summary?.primarySession
+    ? "No primary"
+    : hasActiveSession
+      ? null
+      : summary?.isPaidLeave
+        ? getLeaveTypeShortLabel(summary.paidLeaveType ?? "paid")
+        : summary?.isWorkFromHome
+          ? "WFH"
+          : summary?.shortfallSec
+            ? "-SF"
+            : summary?.overtimeSec
+              ? "+OT"
+              : isOnTarget
+                ? "TM"
+                : null;
+  const statusColor = hasAnySession && !summary?.primarySession
+    ? tokens.colors.danger
+    : hasActiveSession
+      ? "#06B6D4"
+      : summary?.isPaidLeave
+        ? getLeaveTypeColor(summary.paidLeaveType ?? "paid")
+        : summary?.isWorkFromHome
+          ? tokens.colors.mutedTeal
+          : summary?.shortfallSec
+            ? tokens.colors.warning
+            : summary?.overtimeSec
+              ? tokens.colors.accent
+              : isOnTarget
+                ? tokens.colors.success
+                : undefined;
+  const tintedBackground = summary?.isPaidLeave
+    ? getLeaveTypeTint(summary.paidLeaveType ?? "paid", darkMode)
+    : hasActiveSession
+      ? darkMode
+        ? "rgba(6, 182, 212, 0.20)"
+        : "rgba(6, 182, 212, 0.12)"
+      : summary?.isWorkFromHome
+        ? darkMode
+          ? "rgba(91, 186, 179, 0.20)"
+          : "rgba(79, 168, 161, 0.14)"
+        : summary?.shortfallSec
+          ? darkMode
+            ? "rgba(245, 158, 11, 0.22)"
+            : "rgba(230, 126, 34, 0.14)"
+          : summary?.overtimeSec
+            ? darkMode
+              ? "rgba(91, 159, 232, 0.22)"
+              : "rgba(74, 144, 217, 0.14)"
+            : isOnTarget
+              ? darkMode
+                ? "rgba(34, 197, 94, 0.18)"
+                : "rgba(34, 197, 94, 0.10)"
+              : "transparent";
+
+  return (
+    <View style={styles.gridCell}>
+      <Pressable
+        style={[
+          styles.dayShell,
+          {
+            backgroundColor: selected
+              ? darkMode
+                ? "rgba(91, 159, 232, 0.14)"
+                : "rgba(74, 144, 217, 0.10)"
+              : tintedBackground,
+            borderColor: selected
+              ? "#111111"
+              : hasActiveSession
+                ? "rgba(255,255,255,0.55)"
+                : "transparent",
+            borderWidth: selected ? 2 : hasActiveSession ? 1.5 : 1.5,
+            borderStyle: hasActiveSession && !selected ? "dashed" : "solid",
+          },
+        ]}
+        onPress={() => onSelect(date)}
+      >
+        <Text style={[styles.dayNumber, { color: tokens.colors.text.primary }]}>{day}</Text>
+
+        {cornerMarker ? (
+          <Image
+            source={cornerMarker}
+            style={styles.sessionMark}
+            resizeMode="contain"
+          />
+        ) : null}
+
+        {statusLabel ? (
+          <Text style={[styles.statusChip, { color: statusColor }]}>{statusLabel}</Text>
+        ) : null}
+
+        {statusLabel ? (
+          <View
+            style={[
+              styles.barIndicator,
+              { backgroundColor: statusColor ?? tokens.colors.border },
+            ]}
+          />
+        ) : null}
+      </Pressable>
+    </View>
+  );
+});
 
 function buildMonthDays(monthKey: string) {
   const [year, month] = monthKey.split("-").map(Number);
@@ -56,133 +202,18 @@ export function CalendarGrid({
 
       <View style={styles.grid}>
         {month.cells.map((day, index) => {
-          if (!day) {
-            return (
-              <View key={`empty-${index}`} style={styles.gridCell}>
-                <View style={styles.dayShell} />
-              </View>
-            );
-          }
-
-          const date = `${monthKey}-${String(day).padStart(2, "0")}`;
-          const summary = summaryByDate.get(date);
-          const selected = selectedDate === date;
-          const hasAnySession = (summary?.sessions.length ?? 0) > 0;
-          const hasActiveSession = summary?.sessions.some((item) => !item.punch_out) ?? false;
-          const isOnTarget = hasAnySession
-            && !summary?.primarySession
-            ? false
-            : hasAnySession
-              && !hasActiveSession
-              && !summary?.isPaidLeave
-              && !summary?.isWorkFromHome
-              && !summary?.shortfallSec
-              && !summary?.overtimeSec;
-          const cornerMarker = hasAnySession && !summary?.primarySession
-            ? sessionNonPrimaryIcon
-            : summary?.note
-              ? noteMarkerIcon
-              : null;
-          const statusLabel = hasAnySession && !summary?.primarySession
-            ? "No primary"
-              : hasActiveSession
-              ? null
-            : summary?.isPaidLeave
-              ? getLeaveTypeShortLabel(summary.paidLeaveType ?? "paid")
-              : summary?.isWorkFromHome
-                ? "WFH"
-              : summary?.shortfallSec
-                ? "-SF"
-                : summary?.overtimeSec
-                  ? "+OT"
-                  : isOnTarget
-                    ? "TM"
-                    : null;
-          const statusColor = hasAnySession && !summary?.primarySession
-            ? tokens.colors.danger
-            : hasActiveSession
-              ? "#06B6D4"
-            : summary?.isPaidLeave
-              ? getLeaveTypeColor(summary.paidLeaveType ?? "paid")
-              : summary?.isWorkFromHome
-                  ? tokens.colors.mutedTeal
-              : summary?.shortfallSec
-                ? tokens.colors.warning
-                : summary?.overtimeSec
-                  ? tokens.colors.accent
-                  : isOnTarget
-                    ? tokens.colors.success
-                    : undefined;
-          const tintedBackground = summary?.isPaidLeave
-            ? getLeaveTypeTint(summary.paidLeaveType ?? "paid", state.settings.darkMode)
-            : hasActiveSession
-              ? state.settings.darkMode
-                ? "rgba(6, 182, 212, 0.20)"
-                : "rgba(6, 182, 212, 0.12)"
-            : summary?.isWorkFromHome
-              ? state.settings.darkMode
-                ? "rgba(91, 186, 179, 0.20)"
-                : "rgba(79, 168, 161, 0.14)"
-            : summary?.shortfallSec
-              ? state.settings.darkMode
-                ? "rgba(245, 158, 11, 0.22)"
-                : "rgba(230, 126, 34, 0.14)"
-              : summary?.overtimeSec
-                ? state.settings.darkMode
-                  ? "rgba(91, 159, 232, 0.22)"
-                  : "rgba(74, 144, 217, 0.14)"
-                : isOnTarget
-                  ? state.settings.darkMode
-                    ? "rgba(34, 197, 94, 0.18)"
-                    : "rgba(34, 197, 94, 0.10)"
-                : "transparent";
-
+          const date = day ? `${monthKey}-${String(day).padStart(2, "0")}` : `empty-${index}`;
           return (
-            <View key={date} style={styles.gridCell}>
-              <Pressable
-                style={[
-                  styles.dayShell,
-                  {
-                    backgroundColor: selected
-                      ? state.settings.darkMode
-                        ? "rgba(91, 159, 232, 0.14)"
-                        : "rgba(74, 144, 217, 0.10)"
-                      : tintedBackground,
-                    borderColor: selected
-                      ? "#111111"
-                      : hasActiveSession
-                        ? "rgba(255,255,255,0.55)"
-                        : "transparent",
-                    borderWidth: selected ? 2 : hasActiveSession ? 1.5 : 1.5,
-                    borderStyle: hasActiveSession && !selected ? "dashed" : "solid",
-                  },
-                ]}
-                onPress={() => onSelect(date)}
-              >
-                <Text style={[styles.dayNumber, { color: tokens.colors.text.primary }]}>{day}</Text>
-
-                {cornerMarker ? (
-                  <Image
-                    source={cornerMarker}
-                    style={styles.sessionMark}
-                    resizeMode="contain"
-                  />
-                ) : null}
-
-                {statusLabel ? (
-                  <Text style={[styles.statusChip, { color: statusColor }]}>{statusLabel}</Text>
-                ) : null}
-
-                {statusLabel ? (
-                  <View
-                    style={[
-                      styles.barIndicator,
-                      { backgroundColor: statusColor ?? tokens.colors.border },
-                    ]}
-                  />
-                ) : null}
-              </Pressable>
-            </View>
+            <CalendarDayCell
+              key={date}
+              day={day}
+              date={date}
+              selected={selectedDate === date}
+              summary={summaryByDate.get(date)}
+              darkMode={state.settings.darkMode}
+              tokens={tokens}
+              onSelect={onSelect}
+            />
           );
         })}
       </View>

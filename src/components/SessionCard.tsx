@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Feather } from "@expo/vector-icons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SessionWithBreaks } from "@/types";
@@ -9,7 +9,7 @@ import { PunchButton } from "./PunchButton";
 import { useAppContext } from "@/context/AppContext";
 import { useThemeTokens } from "@/theme";
 
-export function SessionCard({
+export const SessionCard = memo(function SessionCard({
   session,
   onEdit,
   onDelete,
@@ -109,7 +109,7 @@ export function SessionCard({
       ) : null}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {

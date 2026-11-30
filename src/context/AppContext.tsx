@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef } from "react";
-import { InteractionManager } from "react-native";
+import { AppState as RNAppState, InteractionManager } from "react-native";
 import { listAuditLogs } from "@/db/audit";
 import { saveDayNote } from "@/db/dayNotes";
 import { getSettings, updateSetting, updateSettings } from "@/db/settings";
@@ -13,7 +13,7 @@ import {
   getActiveSession,
   getDaySummaries,
   getReportSummary,
-  getSessions,
+  getSessionsByMonth,
   getYearsWithSessions,
   markDateAsPaidLeaveWithType,
   markDateAsWorkFromHome,
@@ -26,7 +26,7 @@ import {
   updateSession,
 } from "@/db/sessions";
 import { AuditLogRecord, DaySummary, LeaveType, ReportSummary, SessionWithBreaks, Settings, ToastMessage } from "@/types";
-import { getMonthKey, getTodayDateKey } from "@/utils/formatters";
+import { getMonthKey, getTodayDateKey, toDateTimeOnDate } from "@/utils/formatters";
 import {
   cancelAllLockInNotifications,
   requestNotificationPermissions,
@@ -169,9 +169,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const loadMonth = useCallback(async (monthKey: string) => {
     latestMonthRequestRef.current = monthKey;
-    const summary = await getDaySummaries(monthKey);
+    const [summary, sessions] = await Promise.all([
+      getDaySummaries(monthKey),
+      getSessionsByMonth(monthKey),
+    ]);
     if (latestMonthRequestRef.current === monthKey) {
       dispatch({ type: "SET_DAY_SUMMARIES", payload: summary });
+      dispatch({ type: "SET_SESSIONS", payload: sessions });
     }
   }, []);
 
@@ -191,7 +195,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const [settings, sessions, activeSession, auditLogs, todayLeave] = await Promise.all([
         getSettings(),
-        getSessions(),
+        getSessionsByMonth(state.monthKey),
         getActiveSession(),
         listAuditLogs(),
         getPaidLeaveByDate(getTodayDateKey(new Date())),
@@ -223,14 +227,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [refreshAll]);
 
   useEffect(() => {
+    const handleActiveSessionCheck = async () => {
+      const recovered = await recoverActiveSessionIfNeeded();
+      if (recovered.autoClosed) {
+        pushToast("info", "An open session was auto-closed at Work End Time.");
+        await refreshAll();
+      }
+    };
+
+    const subscription = RNAppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        void handleActiveSessionCheck();
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [pushToast, refreshAll]);
+
+  useEffect(() => {
     if (!state.activeSession) {
       return;
     }
-    const interval = setInterval(() => {
-      void refreshAll();
-    }, 60000);
-    return () => clearInterval(interval);
-  }, [refreshAll, state.activeSession]);
+
+    const workEnd = toDateTimeOnDate(state.activeSession.date, state.settings.workEndTime);
+    const msUntilEnd = workEnd.getTime() - Date.now();
+
+    const timer = setTimeout(() => {
+      void (async () => {
+        const recovered = await recoverActiveSessionIfNeeded();
+        if (recovered.autoClosed) {
+          pushToast("info", "An open session was auto-closed at Work End Time.");
+          await refreshAll();
+        }
+      })();
+    }, Math.max(1000, msUntilEnd));
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [pushToast, refreshAll, state.activeSession, state.settings.workEndTime]);
 
   const syncNotificationsForActiveSession = useCallback(async () => {
     await cancelAllLockInNotifications();
