@@ -451,16 +451,21 @@ export async function updateSession(payload: {
   punchOut: string | null;
   breaks: Array<{ id?: number; break_in: string; break_out: string | null }>;
 }) {
-  const sessions = await getSessions();
-  const current = sessions.find((item) => item.id === payload.sessionId);
+  const db = await getDb();
+  const [current, otherActive] = await Promise.all([
+    getSessionById(payload.sessionId),
+    payload.punchOut
+      ? Promise.resolve(null)
+      : db.getFirstAsync<{ id: number }>(
+          "SELECT id FROM sessions WHERE punch_out IS NULL AND id != ? LIMIT 1",
+          [payload.sessionId],
+        ),
+  ]);
   if (!current) {
     throw new Error("Session not found.");
   }
-  if (!payload.punchOut) {
-    const otherActive = sessions.find((item) => item.id !== payload.sessionId && !item.punch_out);
-    if (otherActive) {
-      throw new Error("Another active session already exists. Finish it before setting this session as active.");
-    }
+  if (!payload.punchOut && otherActive) {
+    throw new Error("Another active session already exists. Finish it before setting this session as active.");
   }
 
   const validationError = validateSession({
