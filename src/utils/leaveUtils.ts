@@ -78,15 +78,33 @@ export function getLeaveTypeTint(leaveType: LeaveType, darkMode: boolean) {
   }
 }
 
+const VALID_LEAVE_TYPES: ReadonlySet<LeaveType> = new Set([
+  "casual",
+  "sick",
+  "half_day",
+  "half_day_morning",
+  "half_day_afternoon",
+  "paid",
+  "lop",
+]);
+
+export function isValidLeaveType(value: unknown): value is LeaveType {
+  return typeof value === "string" && VALID_LEAVE_TYPES.has(value as LeaveType);
+}
+
+export function isHalfDayLeaveType(leaveType: string | null | undefined): boolean {
+  return leaveType === "half_day" || leaveType === "half_day_morning" || leaveType === "half_day_afternoon";
+}
+
 export function getLeaveCreditedWorkSec(leaveType: LeaveType, requiredWorkSec: number) {
-  if (leaveType === "half_day" || leaveType === "half_day_morning" || leaveType === "half_day_afternoon") {
+  if (isHalfDayLeaveType(leaveType)) {
     return Math.floor(requiredWorkSec / 2);
   }
   return 0;
 }
 
 export function getCasualLeaveUsage(leaveType: LeaveType) {
-  return leaveType === "casual" ? 1 : (leaveType === "half_day" || leaveType === "half_day_morning" || leaveType === "half_day_afternoon") ? 0.5 : 0;
+  return leaveType === "casual" ? 1 : isHalfDayLeaveType(leaveType) ? 0.5 : 0;
 }
 
 export function getSickLeaveUsage(leaveType: LeaveType) {

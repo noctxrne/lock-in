@@ -14,7 +14,7 @@ import { CreateSessionModal } from "@/modals/CreateSessionModal";
 import { SessionEditModal } from "@/modals/SessionEditModal";
 import { useThemeTokens } from "@/theme";
 import { formatDateLabel, formatMonthYearLabel, getMonthKey, getTodayDateKey, parseLocalDateTime, shiftMonthKey } from "@/utils/formatters";
-import { getLeaveTypeLabel } from "@/utils/leaveUtils";
+import { getLeaveTypeLabel, isHalfDayLeaveType } from "@/utils/leaveUtils";
 import { calculateSessionMetrics } from "@/utils/timeCalculations";
 import { LeaveType } from "@/types";
 
@@ -188,7 +188,8 @@ export function HistoryScreen() {
     const targetPunchOut = payload.punchOut;
     const makeActive = Boolean(payload.makeActive);
     const daySummary = getDaySummary(createDate);
-    const creditLabel = daySummary?.isPaidLeave && daySummary.paidLeaveType
+    const isFullDayLeave = Boolean(daySummary?.isPaidLeave && !isHalfDayLeaveType(daySummary.paidLeaveType));
+    const creditLabel = isFullDayLeave && daySummary?.paidLeaveType
       ? getLeaveTypeLabel(daySummary.paidLeaveType)
       : null;
     if (creditLabel) {
@@ -232,6 +233,7 @@ export function HistoryScreen() {
               punchOut: targetPunchOut,
               breaks: payload.breaks,
               settings: state.settings,
+              isHalfDay: isHalfDayLeaveType(daySummary?.paidLeaveType),
             })
           : {
               workingHoursSec: 0,
@@ -412,7 +414,7 @@ export function HistoryScreen() {
 
     const applyLeave = (leaveType: LeaveType) => {
       const summary = getDaySummary(date);
-      if (summary?.sessions.length) {
+      if (summary?.sessions.length && !isHalfDayLeaveType(leaveType)) {
         Alert.alert(
           "This date already has a session",
           "Choose one: keep the session or replace it with this day type.",

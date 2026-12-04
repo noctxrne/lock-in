@@ -1,7 +1,8 @@
 import { getDb, withTransaction } from "@/db/client";
 import { getSettings } from "@/db/settings";
-import { BreakRecord, LeaveType, OvertimeOffsetRecord, SessionRecord, Settings } from "@/types";
+import { AuditLogRecord, BreakRecord, LeaveType, OvertimeOffsetRecord, SessionRecord, Settings } from "@/types";
 import { formatMonthYearLabel, toIso } from "@/utils/formatters";
+import { isHalfDayLeaveType, isValidLeaveType } from "@/utils/leaveUtils";
 import { calculateSessionMetrics, defaultSettings } from "@/utils/timeCalculations";
 
 type ExportSession = {
@@ -18,6 +19,15 @@ type ExportSession = {
   }>;
 };
 
+type ExportAuditLog = {
+  eventType: string;
+  sessionId: number | null;
+  description: string;
+  oldValue: string | null;
+  newValue: string | null;
+  timestamp: string;
+};
+
 export type AppDataPayload = {
   version: number;
   exportedAt: string;
@@ -32,6 +42,7 @@ export type AppDataPayload = {
     appliedSeconds: number;
     note?: string | null;
   }>;
+  auditLogs?: ExportAuditLog[];
 };
 
 function safeParseSettings(value: string | null | undefined) {
@@ -60,12 +71,13 @@ async function getBreaksBySessionId() {
 export async function exportAppData(): Promise<string> {
   const db = await getDb();
   const settings = await getSettings();
-  const [sessions, paidLeave, workFromHome, dayNotes, overtimeOffsets] = await Promise.all([
+  const [sessions, paidLeave, workFromHome, dayNotes, overtimeOffsets, auditLogs] = await Promise.all([
     db.getAllAsync<SessionRecord>("SELECT * FROM sessions ORDER BY date ASC, created_at ASC"),
     db.getAllAsync<{ date: string; leave_type?: LeaveType }>("SELECT date, leave_type FROM paid_leave_days ORDER BY date ASC"),
     db.getAllAsync<{ date: string }>("SELECT date FROM work_from_home_days ORDER BY date ASC"),
     db.getAllAsync<{ date: string; note: string }>("SELECT date, note FROM day_notes ORDER BY date ASC"),
     db.getAllAsync<OvertimeOffsetRecord>("SELECT * FROM overtime_offsets ORDER BY target_date ASC, created_at ASC"),
+    db.getAllAsync<AuditLogRecord>("SELECT * FROM audit_log ORDER BY timestamp ASC, id ASC"),
   ]);
   const breaksBySessionId = await getBreaksBySessionId();
 
@@ -94,6 +106,14 @@ export async function exportAppData(): Promise<string> {
       sourceYear: item.source_year,
       appliedSeconds: item.applied_seconds,
       note: item.note,
+    })),
+    auditLogs: auditLogs.map((item) => ({
+      eventType: item.event_type,
+      sessionId: item.session_id,
+      description: item.description,
+      oldValue: item.old_value,
+      newValue: item.new_value,
+      timestamp: item.timestamp,
     })),
   };
 
@@ -227,7 +247,7 @@ function parseLegacyTextImport(raw: string): AppDataPayload {
   };
 }
 
-function normalizePayload(raw: string): AppDataPayload {
+export function normalizePayload(raw: string): AppDataPayload {
   try {
     const parsed = JSON.parse(raw) as Partial<AppDataPayload>;
     if (parsed && Array.isArray(parsed.sessions)) {
@@ -256,19 +276,14 @@ function normalizePayload(raw: string): AppDataPayload {
                 ? { date: item, leaveType: "paid" as LeaveType }
                 : {
                     date: item.date ?? "",
-                    leaveType: item.leaveType === "casual"
-                      || item.leaveType === "sick"
-                      || item.leaveType === "half_day"
-                      || item.leaveType === "paid"
-                      || item.leaveType === "lop"
-                      ? item.leaveType
-                      : "paid",
+                    leaveType: isValidLeaveType(item.leaveType) ? item.leaveType : "paid",
                   },
             )
           : [],
         workFromHomeDates: Array.isArray(parsed.workFromHomeDates) ? parsed.workFromHomeDates : [],
         dayNotes: Array.isArray(parsed.dayNotes) ? parsed.dayNotes : [],
         overtimeOffsets: Array.isArray(parsed.overtimeOffsets) ? parsed.overtimeOffsets : [],
+        auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : undefined,
       };
     }
   } catch {
@@ -276,6 +291,14 @@ function normalizePayload(raw: string): AppDataPayload {
   }
 
   return parseLegacyTextImport(raw);
+}
+
+function chunkValues<T>(values: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let index = 0; index < values.length; index += size) {
+    chunks.push(values.slice(index, index + size));
+  }
+  return chunks;
 }
 
 export async function importAppData(raw: string, mode: "merge" | "replace" = "merge") {
@@ -288,6 +311,7 @@ export async function importAppData(raw: string, mode: "merge" | "replace" = "me
     ...payload.dayNotes.map((item) => item.date),
     ...payload.overtimeOffsets.map((item) => item.targetDate),
   ]);
+  const leaveTypeByDate = new Map(payload.paidLeaveDates.map((item) => [item.date, item.leaveType]));
 
   await withTransaction(async (db) => {
     if (mode === "replace") {
@@ -300,24 +324,25 @@ export async function importAppData(raw: string, mode: "merge" | "replace" = "me
       await db.runAsync("DELETE FROM audit_log");
       await db.runAsync("DELETE FROM settings");
     } else if (importedDates.size > 0) {
-      const placeholders = [...importedDates].map(() => "?").join(", ");
-      const values = [...importedDates];
-      const existingSessions = await db.getAllAsync<{ id: number }>(
-        `SELECT id FROM sessions WHERE date IN (${placeholders})`,
-        values,
-      );
-      if (existingSessions.length > 0) {
-        const sessionPlaceholders = existingSessions.map(() => "?").join(", ");
-        await db.runAsync(
-          `DELETE FROM breaks WHERE session_id IN (${sessionPlaceholders})`,
-          existingSessions.map((item) => item.id),
+      for (const dateBatch of chunkValues([...importedDates], 200)) {
+        const placeholders = dateBatch.map(() => "?").join(", ");
+        const existingSessions = await db.getAllAsync<{ id: number }>(
+          `SELECT id FROM sessions WHERE date IN (${placeholders})`,
+          dateBatch,
         );
+        for (const sessionBatch of chunkValues(existingSessions.map((item) => item.id), 200)) {
+          const sessionPlaceholders = sessionBatch.map(() => "?").join(", ");
+          await db.runAsync(
+            `DELETE FROM breaks WHERE session_id IN (${sessionPlaceholders})`,
+            sessionBatch,
+          );
+        }
+        await db.runAsync(`DELETE FROM sessions WHERE date IN (${placeholders})`, dateBatch);
+        await db.runAsync(`DELETE FROM paid_leave_days WHERE date IN (${placeholders})`, dateBatch);
+        await db.runAsync(`DELETE FROM work_from_home_days WHERE date IN (${placeholders})`, dateBatch);
+        await db.runAsync(`DELETE FROM day_notes WHERE date IN (${placeholders})`, dateBatch);
+        await db.runAsync(`DELETE FROM overtime_offsets WHERE target_date IN (${placeholders})`, dateBatch);
       }
-      await db.runAsync(`DELETE FROM sessions WHERE date IN (${placeholders})`, values);
-      await db.runAsync(`DELETE FROM paid_leave_days WHERE date IN (${placeholders})`, values);
-      await db.runAsync(`DELETE FROM work_from_home_days WHERE date IN (${placeholders})`, values);
-      await db.runAsync(`DELETE FROM day_notes WHERE date IN (${placeholders})`, values);
-      await db.runAsync(`DELETE FROM overtime_offsets WHERE target_date IN (${placeholders})`, values);
     }
 
     const settingsToStore = payload.settings ?? currentSettings;
@@ -353,6 +378,7 @@ export async function importAppData(raw: string, mode: "merge" | "replace" = "me
 
     for (const session of payload.sessions) {
       const sessionSettings = session.settings ?? payload.settings ?? currentSettings;
+      const isHalfDay = isHalfDayLeaveType(leaveTypeByDate.get(session.date));
       const calculations = session.punchIn && session.punchOut
         ? calculateSessionMetrics({
             date: session.date,
@@ -363,6 +389,7 @@ export async function importAppData(raw: string, mode: "merge" | "replace" = "me
               break_out: item.breakOut,
             })),
             settings: sessionSettings,
+            isHalfDay,
           })
         : {
             workingHoursSec: 0,
@@ -396,6 +423,23 @@ export async function importAppData(raw: string, mode: "merge" | "replace" = "me
           `INSERT INTO breaks (session_id, break_in, break_out, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?)`,
           [inserted.lastInsertRowId, item.breakIn, item.breakOut, item.breakIn, item.breakOut ?? item.breakIn],
+        );
+      }
+    }
+
+    if (mode === "replace" && payload.auditLogs?.length) {
+      for (const entry of payload.auditLogs) {
+        await db.runAsync(
+          `INSERT INTO audit_log (event_type, session_id, description, old_value, new_value, timestamp)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [
+            entry.eventType,
+            entry.sessionId ?? null,
+            entry.description,
+            entry.oldValue ?? null,
+            entry.newValue ?? null,
+            entry.timestamp,
+          ],
         );
       }
     }

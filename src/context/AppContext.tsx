@@ -27,6 +27,7 @@ import {
 } from "@/db/sessions";
 import { AuditLogRecord, DaySummary, LeaveType, ReportSummary, SessionWithBreaks, Settings, ToastMessage } from "@/types";
 import { getMonthKey, getTodayDateKey, toDateTimeOnDate } from "@/utils/formatters";
+import { isHalfDayLeaveType } from "@/utils/leaveUtils";
 import {
   cancelAllLockInNotifications,
   requestNotificationPermissions,
@@ -275,27 +276,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!active) {
       return;
     }
+    const [latestSettings, dateLeave] = await Promise.all([
+      getSettings(),
+      getPaidLeaveByDate(active.date),
+    ]);
+    const leaveType = dateLeave?.leave_type;
+    const isHalfDayMorning = leaveType === "half_day_morning";
+    const isHalfDay = isHalfDayLeaveType(leaveType);
     const breakUsedSec = getBreakAllowanceUsedSec({
       date: active.date,
       punchIn: active.punch_in,
       breaks: active.breaks,
-      settings: state.settings,
+      settings: latestSettings,
       sessionEndFallback: null,
-      isHalfDayMorning: state.activeLeaveType === "half_day_morning",
+      isHalfDayMorning,
     });
-    const isHalfDay = state.activeLeaveType === "half_day" || state.activeLeaveType === "half_day_morning" || state.activeLeaveType === "half_day_afternoon";
     if (state.notificationPermissionGranted) {
-      await scheduleAutoPunchOutNotification(active.date, state.settings);
+      await scheduleAutoPunchOutNotification(active.date, latestSettings);
       await scheduleBreakWarningNotification({
         breakUsedSec,
         date: active.date,
-        settings: state.settings,
+        settings: latestSettings,
         isHalfDay,
       });
     } else {
       pushToast("info", "Notifications are off, so Lock-In will use in-app reminders.");
     }
-  }, [pushToast, state.notificationPermissionGranted, state.settings]);
+  }, [pushToast, state.notificationPermissionGranted]);
 
   const wrapMutation = useCallback(
     async (job: () => Promise<void>, successMessage?: string) => {
