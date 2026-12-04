@@ -360,7 +360,8 @@ export function SettingsScreen() {
         <Text style={[styles.infoHeading, { color: tokens.colors.text.primary }]}>Quick Notes</Text>
         <Text style={{ color: infoTextColor }}>Swipe outside the calendar to switch between Calendar and Report.</Text>
         <Text style={{ color: infoTextColor }}>Tap the top date or month label to jump directly.</Text>
-        <Text style={{ color: infoTextColor }}>Leave types are casual, sick, half day, normal paid leave, and LOP.</Text>
+        <Text style={{ color: infoTextColor }}>Leave types are casual, sick, half day (morning or afternoon off), normal paid leave, and LOP.</Text>
+        <Text style={{ color: infoTextColor }}>Half days count in summaries only after a session is logged; unlogged half days show an HD! reminder on the calendar.</Text>
         <Text style={{ color: infoTextColor }}>Leave Indicator shows remaining leaves for the current month and taken leaves for previous months.</Text>
         <Text style={{ color: infoTextColor }}>Carry Over keeps unused casual or sick leaves moving to the next month within the same year.</Text>
         <Text style={{ color: infoTextColor }}>If leave used goes above the annual counts, the app shows a warning to resolve it.</Text>

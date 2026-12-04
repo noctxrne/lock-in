@@ -6,7 +6,7 @@ import { SessionCard } from "@/components/SessionCard";
 import { useAppContext } from "@/context/AppContext";
 import { DayNoteModal } from "@/modals/DayNoteModal";
 import { useThemeTokens } from "@/theme";
-import { getLeaveTypeColor, getLeaveTypeLabel } from "@/utils/leaveUtils";
+import { getLeaveTypeColor, getLeaveTypeLabel, isHalfDayLeaveType } from "@/utils/leaveUtils";
 
 const notesIcon = require("../../assets/calendar-icons/notes.png");
 const noteMarkerIcon = require("../../assets/calendar-icons/bookmark.png");
@@ -118,6 +118,14 @@ export function CalendarSubView({
                 </Text>
               </View>
             ) : null}
+            {selectedSummary.isPaidLeave && isHalfDayLeaveType(selectedSummary.paidLeaveType) && selectedSummary.sessions.length === 0 ? (
+              <View style={[styles.warningCard, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.warning }]}>
+                <Text style={[styles.warningTitle, { color: tokens.colors.warning }]}>Half Day Needs Session</Text>
+                <Text style={[styles.warningText, { color: tokens.colors.text.secondary }]}>
+                  No session is logged for this half day yet, so it is excluded from report summaries until logged.
+                </Text>
+              </View>
+            ) : null}
             <View style={styles.actionRow}>
               <PunchButton size="compact" label="Add Session" onPress={() => onCreateSession(selectedSummary.date)} />
               <PunchButton
@@ -195,6 +203,15 @@ export function CalendarSubView({
               <View>
                 <Text style={[styles.legendItemTitle, { color: tokens.colors.text.primary }]}>Half Day</Text>
                 <Text style={[styles.legendItemSubtitle, { color: tokens.colors.text.secondary }]}>half required hours</Text>
+              </View>
+            </View>
+            <View style={styles.legendItem}>
+              <View style={[styles.legendPendingBox, { borderColor: tokens.colors.warning }]}>
+                <Text style={[styles.legendPendingChip, { color: getLeaveTypeColor("half_day") }]}>HD!</Text>
+              </View>
+              <View>
+                <Text style={[styles.legendItemTitle, { color: tokens.colors.text.primary }]}>Half Day (No Log)</Text>
+                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.text.secondary }]}>needs session log</Text>
               </View>
             </View>
             <View style={styles.legendItem}>
@@ -387,6 +404,22 @@ const styles = StyleSheet.create({
     width: 18,
     height: 3,
     borderRadius: 999,
+  },
+
+  legendPendingBox: {
+    width: 24,
+    height: 16,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  legendPendingChip: {
+    fontSize: 8.5,
+    fontWeight: "700",
+    lineHeight: 10,
   },
 
   legendNatureWrap: {

@@ -627,7 +627,10 @@ export async function getDaySummaries(monthKey: string): Promise<DaySummary[]> {
     const usesWorkFromHomeCredit = hasWorkFromHomeLabel && daySessions.length === 0 && !primary;
     const isHalfDay = isHalfDayLeaveType(paidLeave?.leave_type);
     const isFullDayLeave = Boolean(paidLeave) && !isHalfDay;
-    const leaveCreditedWorkSec = paidLeave ? getLeaveCreditedWorkSec(paidLeave.leave_type as LeaveType, creditedWorkSec) : 0;
+    const hasLoggedPrimary = Boolean(primary);
+    const leaveCreditedWorkSec = paidLeave && (!isHalfDay || hasLoggedPrimary)
+      ? getLeaveCreditedWorkSec(paidLeave.leave_type as LeaveType, creditedWorkSec)
+      : 0;
     const totalWorkingHoursSec = usesWorkFromHomeCredit
       ? creditedWorkSec
       : (primaryMetrics?.workingHoursSec ?? 0) + leaveCreditedWorkSec;
@@ -642,7 +645,7 @@ export async function getDaySummaries(monthKey: string): Promise<DaySummary[]> {
       note: notesByDate.get(date) ?? null,
       totalWorkingHoursSec,
       overtimeSec: usesWorkFromHomeCredit || isFullDayLeave ? 0 : primaryMetrics?.overtimeSec ?? 0,
-      shortfallSec: usesWorkFromHomeCredit || isFullDayLeave ? 0 : primaryMetrics?.shortfallSec ?? (isHalfDay ? Math.floor(creditedWorkSec / 2) : 0),
+      shortfallSec: usesWorkFromHomeCredit || isFullDayLeave ? 0 : primaryMetrics?.shortfallSec ?? 0,
       presentDaysInMonth: presentDays,
       monthRunningTotalSec: runningTotal,
       offsetAppliedSec: getOffsetAppliedForDate(offsets, date),
@@ -751,7 +754,7 @@ export async function getReportSummary(year: number): Promise<ReportSummary> {
         return true;
       }
       const leaveType = paidLeaveInYear.find((item) => item.date === date)?.leave_type as LeaveType | undefined;
-      return Boolean(leaveType && getLeaveCreditedWorkSec(leaveType, creditedWorkSec) > 0);
+      return Boolean(leaveType && !isHalfDayLeaveType(leaveType) && getLeaveCreditedWorkSec(leaveType, creditedWorkSec) > 0);
     })
     .sort()[0] ?? null;
   const longestSpecialSec = longestSpecialDate
@@ -775,7 +778,9 @@ export async function getReportSummary(year: number): Promise<ReportSummary> {
     if (leaveType && !session && !isHalfDayLeaveType(leaveType)) {
       return sum + getLeaveCreditedWorkSec(leaveType, creditedWorkSec);
     }
-    const leaveCredit = leaveType ? getLeaveCreditedWorkSec(leaveType, creditedWorkSec) : 0;
+    const leaveCredit = leaveType && (!isHalfDayLeaveType(leaveType) || Boolean(session))
+      ? getLeaveCreditedWorkSec(leaveType, creditedWorkSec)
+      : 0;
     return sum + leaveCredit + (session ? getStoredSessionMetrics(session).workingHoursSec : 0);
   }, 0);
   const totalDaysWorked = new Set<string>([
@@ -787,7 +792,9 @@ export async function getReportSummary(year: number): Promise<ReportSummary> {
     const monthSessions = primarySessions.filter((item) => item.date.startsWith(month));
     const monthSessionDates = new Set(monthSessions.map((item) => item.date));
     const monthWorkFromHomeDates = [...workFromHomeDates].filter((date) => date.startsWith(month) && !monthSessionDates.has(date));
-    const monthHalfDayCount = paidLeaveInYear.filter((item) => item.date.startsWith(month) && isHalfDayLeaveType(item.leave_type)).length;
+    const monthHalfDayCount = paidLeaveInYear.filter(
+      (item) => item.date.startsWith(month) && isHalfDayLeaveType(item.leave_type) && monthSessionDates.has(item.date),
+    ).length;
     const overtimeSec = monthSessions.reduce((sum, item) => sum + getStoredSessionMetrics(item).overtimeSec, 0);
     const shortfallSec = monthSessions.reduce((sum, item) => sum + getStoredSessionMetrics(item).shortfallSec, 0);
     return {
@@ -802,7 +809,7 @@ export async function getReportSummary(year: number): Promise<ReportSummary> {
       shortfallSec,
       netBalanceSec: overtimeSec - shortfallSec,
       casualLeaveUsed: paidLeaveInYear
-        .filter((item) => item.date.startsWith(month))
+        .filter((item) => item.date.startsWith(month) && (!isHalfDayLeaveType(item.leave_type) || monthSessionDates.has(item.date)))
         .reduce((sum, item) => sum + getCasualLeaveUsage(item.leave_type as LeaveType), 0),
       sickLeaveUsed: paidLeaveInYear
         .filter((item) => item.date.startsWith(month))
@@ -830,7 +837,9 @@ export async function getReportSummary(year: number): Promise<ReportSummary> {
     longestDayDate,
     longestDaySec,
     averageDailyHoursSec: totalDaysWorked === 0 ? 0 : Math.floor(totalWorkingHoursSec / totalDaysWorked),
-    casualLeaveUsed: paidLeaveInYear.reduce((sum, item) => sum + getCasualLeaveUsage(item.leave_type as LeaveType), 0),
+    casualLeaveUsed: paidLeaveInYear
+      .filter((item) => !isHalfDayLeaveType(item.leave_type) || primarySessionDates.has(item.date))
+      .reduce((sum, item) => sum + getCasualLeaveUsage(item.leave_type as LeaveType), 0),
     sickLeaveUsed: paidLeaveInYear.reduce((sum, item) => sum + getSickLeaveUsage(item.leave_type as LeaveType), 0),
     months,
     shortfallDays,

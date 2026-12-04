@@ -3,7 +3,7 @@ import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { DaySummary } from "@/types";
 import { useAppContext } from "@/context/AppContext";
 import { useThemeTokens } from "@/theme";
-import { getLeaveTypeColor, getLeaveTypeShortLabel, getLeaveTypeTint } from "@/utils/leaveUtils";
+import { getLeaveTypeColor, getLeaveTypeShortLabel, getLeaveTypeTint, isHalfDayLeaveType } from "@/utils/leaveUtils";
 
 const sessionNonPrimaryIcon = require("../../assets/calendar-icons/session-nonprimary.png");
 const noteMarkerIcon = require("../../assets/calendar-icons/bookmark.png");
@@ -37,6 +37,9 @@ const CalendarDayCell = memo(function CalendarDayCell({
 
   const hasAnySession = (summary?.sessions.length ?? 0) > 0;
   const hasActiveSession = summary?.sessions.some((item) => !item.punch_out) ?? false;
+  const isUnloggedHalfDay = Boolean(
+    summary?.isPaidLeave && isHalfDayLeaveType(summary.paidLeaveType) && !hasAnySession,
+  );
   const isOnTarget = hasAnySession
     && !summary?.primarySession
     ? false
@@ -55,17 +58,19 @@ const CalendarDayCell = memo(function CalendarDayCell({
     ? "No primary"
     : hasActiveSession
       ? null
-      : summary?.isPaidLeave
-        ? getLeaveTypeShortLabel(summary.paidLeaveType ?? "paid")
-        : summary?.isWorkFromHome
-          ? "WFH"
-          : summary?.shortfallSec
-            ? "-SF"
-            : summary?.overtimeSec
-              ? "+OT"
-              : isOnTarget
-                ? "TM"
-                : null;
+      : isUnloggedHalfDay
+        ? "HD!"
+        : summary?.isPaidLeave
+          ? getLeaveTypeShortLabel(summary.paidLeaveType ?? "paid")
+          : summary?.isWorkFromHome
+            ? "WFH"
+            : summary?.shortfallSec
+              ? "-SF"
+              : summary?.overtimeSec
+                ? "+OT"
+                : isOnTarget
+                  ? "TM"
+                  : null;
   const statusColor = hasAnySession && !summary?.primarySession
     ? tokens.colors.danger
     : hasActiveSession
@@ -120,9 +125,11 @@ const CalendarDayCell = memo(function CalendarDayCell({
               ? "#111111"
               : hasActiveSession
                 ? "rgba(255,255,255,0.55)"
-                : "transparent",
+                : isUnloggedHalfDay
+                  ? tokens.colors.warning
+                  : "transparent",
             borderWidth: selected ? 2 : hasActiveSession ? 1.5 : 1.5,
-            borderStyle: hasActiveSession && !selected ? "dashed" : "solid",
+            borderStyle: (hasActiveSession || isUnloggedHalfDay) && !selected ? "dashed" : "solid",
           },
         ]}
         onPress={() => onSelect(date)}
@@ -145,7 +152,7 @@ const CalendarDayCell = memo(function CalendarDayCell({
           <View
             style={[
               styles.barIndicator,
-              { backgroundColor: statusColor ?? tokens.colors.border },
+              { backgroundColor: isUnloggedHalfDay ? tokens.colors.warning : statusColor ?? tokens.colors.border },
             ]}
           />
         ) : null}

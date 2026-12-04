@@ -7,7 +7,7 @@ import { useAppContext } from "@/context/AppContext";
 import { useThemeTokens } from "@/theme";
 import { LeaveType } from "@/types";
 import { formatCompactDuration, formatSignedDuration, getMonthKey } from "@/utils/formatters";
-import { formatLeaveAmount, getLeaveTypeColor, getLeaveTypeLabel, getCasualLeaveUsage, getSickLeaveUsage } from "@/utils/leaveUtils";
+import { formatLeaveAmount, getLeaveTypeColor, getLeaveTypeLabel, getCasualLeaveUsage, getSickLeaveUsage, isHalfDayLeaveType } from "@/utils/leaveUtils";
 
 const EMPTY_VALUE = "--";
 
@@ -25,7 +25,9 @@ export function MonthlyListSubView({
   const [leaveModalVisible, setLeaveModalVisible] = useState(false);
   const [casualDraft, setCasualDraft] = useState(String(state.settings.annualCasualLeaveCount));
   const [sickDraft, setSickDraft] = useState(String(state.settings.annualSickLeaveCount));
-  const visibleDays = state.daySummaries.filter((item) => item.sessions.length > 0 || item.isPaidLeave || item.isWorkFromHome);
+  const visibleDays = state.daySummaries.filter(
+    (item) => item.sessions.length > 0 || (item.isPaidLeave && !isHalfDayLeaveType(item.paidLeaveType)) || item.isWorkFromHome,
+  );
   const daysNeedingPrimary = visibleDays.filter((item) => item.sessions.length > 0 && !item.primarySession);
   const totals = state.daySummaries.reduce(
     (accumulator, item) => {
@@ -54,7 +56,11 @@ export function MonthlyListSubView({
   const daysPresentValue = isFutureMonth ? EMPTY_VALUE : String(totals.presentDays);
   const monthNetValue = isFutureMonth ? EMPTY_VALUE : formatSignedDuration(netSec);
   const monthCasualTaken = state.daySummaries.reduce(
-    (sum, item) => sum + (item.isPaidLeave ? getCasualLeaveUsage(item.paidLeaveType as LeaveType) : 0),
+    (sum, item) => sum + (
+      item.isPaidLeave && (!isHalfDayLeaveType(item.paidLeaveType) || Boolean(item.primarySession))
+        ? getCasualLeaveUsage(item.paidLeaveType as LeaveType)
+        : 0
+    ),
     0,
   );
   const monthSickTaken = state.daySummaries.reduce(
