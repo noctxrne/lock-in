@@ -1,168 +1,216 @@
 import { memo, useMemo } from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
-import { DaySummary } from "@/types";
-import { useAppContext } from "@/context/AppContext";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useThemeTokens } from "@/theme";
-import { getLeaveTypeColor, getLeaveTypeShortLabel, getLeaveTypeTint } from "@/utils/leaveUtils";
+import { DaySummary } from "@/types";
+import { getTodayDateKey } from "@/utils/formatters";
 
-const sessionNonPrimaryIcon = require("../../assets/calendar-icons/session-nonprimary.png");
-const noteMarkerIcon = require("../../assets/calendar-icons/bookmark.png");
-
-type DayCellProps = {
-  day: number | null;
+type CalendarCell = {
+  key: string;
+  day: number;
   date: string;
-  selected: boolean;
-  summary: DaySummary | undefined;
-  darkMode: boolean;
-  tokens: ReturnType<typeof useThemeTokens>;
-  onSelect: (date: string) => void;
+  inMonth: boolean;
 };
 
+const WEEK_HEADERS = ["M", "T", "W", "T", "F", "S", "S"] as const;
+
+function formatShortHours(totalSeconds: number): string {
+  const hours = totalSeconds / 3600;
+  if (hours >= 10) {
+    return `${Math.round(hours)}h`;
+  }
+  const rounded = Math.round(hours * 10) / 10;
+  return Number.isInteger(rounded) ? `${rounded}h` : `${rounded.toFixed(1)}h`;
+}
+
+function buildMonthGrid(monthKey: string): CalendarCell[] {
+  const [year, month] = monthKey.split("-").map(Number);
+  const firstDay = new Date(year, month - 1, 1);
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const prevMonthDays = new Date(year, month - 1, 0).getDate();
+  const sundayIdx = firstDay.getDay();
+  const leading = sundayIdx === 0 ? 6 : sundayIdx - 1;
+  const totalCells = Math.ceil((leading + daysInMonth) / 7) * 7;
+  const trailing = Math.max(0, totalCells - leading - daysInMonth);
+
+  const cells: CalendarCell[] = [];
+
+  for (let i = leading - 1; i >= 0; i -= 1) {
+    const day = prevMonthDays - i;
+    cells.push({ key: `prev-${day}`, day, date: "", inMonth: false });
+  }
+
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const date = `${monthKey}-${String(day).padStart(2, "0")}`;
+    cells.push({ key: date, day, date, inMonth: true });
+  }
+
+  for (let day = 1; day <= trailing; day += 1) {
+    cells.push({ key: `next-${day}`, day, date: "", inMonth: false });
+  }
+
+  return cells;
+}
+
 const CalendarDayCell = memo(function CalendarDayCell({
-  day,
-  date,
+  cell,
+  isToday,
   selected,
   summary,
-  darkMode,
-  tokens,
   onSelect,
-}: DayCellProps) {
-  if (!day) {
+}: {
+  cell: CalendarCell;
+  isToday: boolean;
+  selected: boolean;
+  summary: DaySummary | undefined;
+  onSelect: (date: string) => void;
+}) {
+  const tokens = useThemeTokens();
+
+  if (!cell.inMonth) {
     return (
       <View style={styles.gridCell}>
-        <View style={styles.dayShell} />
+        <View style={styles.cellInner}>
+          <View style={[styles.dayCircle, { width: tokens.sizes.calendarDayCircle, height: tokens.sizes.calendarDayCircle }]}>
+            <Text
+              style={[
+                tokens.typography.secondaryMedium,
+                tokens.tabularNums,
+                styles.outOfMonthText,
+                { color: tokens.colors.inkMuted },
+              ]}
+            >
+              {cell.day}
+            </Text>
+          </View>
+        </View>
       </View>
     );
   }
 
-  const hasAnySession = (summary?.sessions.length ?? 0) > 0;
-  const hasActiveSession = summary?.sessions.some((item) => !item.punch_out) ?? false;
-  const isNoPrimary = hasAnySession && !summary?.primarySession;
-  const isOnTarget = isNoPrimary
-    ? false
-    : hasAnySession
-      && !hasActiveSession
-      && !summary?.isPaidLeave
-      && !summary?.shortfallSec
-      && !summary?.overtimeSec;
+  const hasWorked = (summary?.sessions.length ?? 0) > 0;
+  const isNoPrimary = hasWorked && !summary?.primarySession;
+  const isLeave = Boolean(
+    summary?.isPaidLeave &&
+    summary.paidLeaveType &&
+    summary.paidLeaveType !== "paid",
+  );
+  const isHolidayOrPaid = Boolean(summary?.isPaidLeave && summary.paidLeaveType === "paid");
+  const hasNote = Boolean(summary?.note);
 
-  const cornerMarker = isNoPrimary
-    ? sessionNonPrimaryIcon
-    : summary?.note
-      ? noteMarkerIcon
+  const dots: Array<{ key: string; color: string }> = [];
+  if (hasWorked) {
+    dots.push({
+      key: "worked",
+      color: isNoPrimary ? tokens.colors.danger : tokens.colors.brand,
+    });
+  }
+  if (isLeave) {
+    dots.push({
+      key: "leave",
+      color: tokens.colors.accentAmber,
+    });
+  }
+  if (isHolidayOrPaid) {
+    dots.push({
+      key: "holiday",
+      color: tokens.colors.accentBlue,
+    });
+  }
+  if (hasNote) {
+    dots.push({
+      key: "note",
+      color: tokens.colors.accentBlue,
+    });
+  }
+
+  const showPlusOverflow = dots.length > 3;
+  const visibleDots = showPlusOverflow ? dots.slice(0, 2) : dots;
+  const workedHoursLabel =
+    summary && summary.totalWorkingHoursSec > 0
+      ? formatShortHours(summary.totalWorkingHoursSec)
       : null;
 
-  const statusLabel = isNoPrimary
-    ? "!"
-    : hasActiveSession
-      ? "Live"
-      : summary?.isPaidLeave
-        ? getLeaveTypeShortLabel(summary.paidLeaveType ?? "paid")
-        : summary?.shortfallSec
-          ? "-SF"
-          : summary?.overtimeSec
-            ? "+OT"
-            : isOnTarget
-              ? "TM"
-              : null;
-
-  const statusColor = isNoPrimary
-    ? tokens.colors.onErrorContainer
-    : hasActiveSession
-      ? tokens.colors.onAccentContainer
-      : summary?.isPaidLeave
-        ? getLeaveTypeColor(summary.paidLeaveType ?? "paid")
-        : summary?.shortfallSec
-          ? tokens.colors.onWarningContainer
-          : summary?.overtimeSec
-            ? tokens.colors.onSuccessContainer
-            : isOnTarget
-              ? tokens.colors.onSuccessContainer
-              : tokens.colors.onSurface;
-
-  const cellBackground = isNoPrimary
-    ? tokens.colors.errorContainer
-    : hasActiveSession
-      ? tokens.colors.accentContainer
-      : summary?.isPaidLeave
-        ? getLeaveTypeTint(summary.paidLeaveType ?? "paid", darkMode)
-        : summary?.shortfallSec
-          ? tokens.colors.warningContainer
-          : summary?.overtimeSec || isOnTarget
-            ? tokens.colors.successContainer
-            : darkMode
-              ? tokens.colors.surfaceContainer
-              : tokens.colors.surfaceLow;
-
-  const dayTextColor = isNoPrimary
-    ? tokens.colors.onErrorContainer
-    : hasActiveSession
-      ? tokens.colors.onAccentContainer
-      : summary?.shortfallSec
-        ? tokens.colors.onWarningContainer
-        : summary?.overtimeSec || isOnTarget
-          ? tokens.colors.onSuccessContainer
-          : tokens.colors.onSurface;
+  const accessibilityParts = [`${cell.date}`];
+  if (isToday) accessibilityParts.push("Today");
+  if (workedHoursLabel) accessibilityParts.push(`${workedHoursLabel} worked`);
+  if (summary?.isPaidLeave) accessibilityParts.push("Leave marked");
+  if (hasNote) accessibilityParts.push("Has note");
 
   return (
     <View style={styles.gridCell}>
       <Pressable
-        style={[
-          styles.dayShell,
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityParts.join(", ")}
+        accessibilityState={{ selected }}
+        onPress={() => onSelect(cell.date)}
+        style={({ pressed }) => [
+          styles.cellInner,
           {
-            backgroundColor: cellBackground,
-            borderRadius: tokens.radius.sm,
-            borderColor: selected
-              ? tokens.colors.primary
-              : hasActiveSession
-                ? tokens.colors.accent
-                : "transparent",
-            borderWidth: selected ? 2 : hasActiveSession ? 1.5 : 1,
-            borderStyle: hasActiveSession && !selected ? "dashed" : "solid",
+            minHeight: tokens.sizes.touchMin,
+            borderRadius: tokens.radius.control,
+            backgroundColor: pressed ? tokens.colors.surfaceAlt : "transparent",
           },
         ]}
-        onPress={() => onSelect(date)}
       >
-        {cornerMarker ? (
-          <Image
-            source={cornerMarker}
-            style={styles.sessionMark}
-            resizeMode="contain"
-          />
-        ) : hasActiveSession ? (
-          <View style={[styles.liveDot, { backgroundColor: tokens.colors.primary }]} />
-        ) : null}
+        <View
+          style={[
+            styles.dayCircle,
+            {
+              width: tokens.sizes.calendarDayCircle,
+              height: tokens.sizes.calendarDayCircle,
+              borderRadius: tokens.radius.pill,
+              backgroundColor: selected ? tokens.colors.brand : "transparent",
+              borderWidth: isToday && !selected ? 1.5 : 0,
+              borderColor: isToday && !selected ? tokens.colors.brand : "transparent",
+            },
+          ]}
+        >
+          <Text
+            style={[
+              tokens.typography.secondaryMedium,
+              tokens.tabularNums,
+              {
+                color: selected
+                  ? tokens.colors.onBrand
+                  : isToday
+                    ? tokens.colors.brand
+                    : tokens.colors.ink,
+              },
+            ]}
+          >
+            {cell.day}
+          </Text>
+        </View>
 
-        <Text style={[tokens.typography.monoSm, { color: dayTextColor }]}>
-          {String(day).padStart(2, "0")}
-        </Text>
+        <View style={[styles.dotsRow, { gap: tokens.spacing.xs, marginTop: 2 }]}>
+          {visibleDots.map((dot) => (
+            <View
+              key={dot.key}
+              style={{
+                width: tokens.sizes.calendarDot,
+                height: tokens.sizes.calendarDot,
+                borderRadius: tokens.radius.pill,
+                backgroundColor: dot.color,
+              }}
+            />
+          ))}
+          {showPlusOverflow ? (
+            <Text style={[tokens.typography.micro, { color: tokens.colors.inkMuted }]}>+</Text>
+          ) : null}
+        </View>
 
-        {statusLabel ? (
-          <Text style={[styles.statusChip, { color: statusColor }]} numberOfLines={1}>
-            {statusLabel}
+        {workedHoursLabel ? (
+          <Text
+            numberOfLines={1}
+            style={[tokens.typography.micro, tokens.tabularNums, { color: tokens.colors.inkMuted }]}
+          >
+            {workedHoursLabel}
           </Text>
         ) : null}
       </Pressable>
     </View>
   );
 });
-
-function buildMonthDays(monthKey: string) {
-  const [year, month] = monthKey.split("-").map(Number);
-  const first = new Date(year, month - 1, 1);
-  const daysInMonth = new Date(year, month, 0).getDate();
-  const sundayBasedWeekday = first.getDay();
-  const leading = sundayBasedWeekday === 0 ? 6 : sundayBasedWeekday - 1;
-  const trailing = Math.max(0, 42 - leading - daysInMonth);
-
-  return {
-    cells: [
-      ...Array.from({ length: leading }, () => null),
-      ...Array.from({ length: daysInMonth }, (_, index) => index + 1),
-      ...Array.from({ length: trailing }, () => null),
-    ],
-  };
-}
 
 export function CalendarGrid({
   monthKey,
@@ -175,10 +223,9 @@ export function CalendarGrid({
   selectedDate: string | null;
   onSelect: (date: string) => void;
 }) {
-  const { state } = useAppContext();
-  const tokens = useThemeTokens(state.settings.darkMode);
-  const darkMode = state.settings.darkMode;
-  const month = buildMonthDays(monthKey);
+  const tokens = useThemeTokens();
+  const todayKey = getTodayDateKey();
+  const cells = useMemo(() => buildMonthGrid(monthKey), [monthKey]);
   const summaryByDate = useMemo(
     () => new Map(summaries.map((item) => [item.date, item])),
     [summaries],
@@ -189,36 +236,34 @@ export function CalendarGrid({
       style={[
         styles.wrapper,
         {
-          backgroundColor: darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest,
-          borderColor: tokens.colors.outlineVariant,
+          backgroundColor: tokens.colors.surface,
+          borderColor: tokens.colors.line,
           borderRadius: tokens.radius.card,
+          paddingHorizontal: tokens.spacing.sm,
+          paddingVertical: tokens.spacing.md,
+          gap: tokens.spacing.xs,
         },
       ]}
     >
       <View style={styles.weekRow}>
-        {["M", "T", "W", "T", "F", "S", "S"].map((day, index) => (
+        {WEEK_HEADERS.map((day, index) => (
           <View key={`${day}-${index}`} style={styles.weekCell}>
-            <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>{day}</Text>
+            <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>{day}</Text>
           </View>
         ))}
       </View>
 
       <View style={styles.grid}>
-        {month.cells.map((day, index) => {
-          const date = day ? `${monthKey}-${String(day).padStart(2, "0")}` : `empty-${index}`;
-          return (
-            <CalendarDayCell
-              key={date}
-              day={day}
-              date={date}
-              selected={selectedDate === date}
-              summary={summaryByDate.get(date)}
-              darkMode={darkMode}
-              tokens={tokens}
-              onSelect={onSelect}
-            />
-          );
-        })}
+        {cells.map((cell) => (
+          <CalendarDayCell
+            key={cell.key}
+            cell={cell}
+            isToday={cell.inMonth && cell.date === todayKey}
+            selected={cell.inMonth && selectedDate === cell.date}
+            summary={cell.inMonth ? summaryByDate.get(cell.date) : undefined}
+            onSelect={onSelect}
+          />
+        ))}
       </View>
     </View>
   );
@@ -226,13 +271,12 @@ export function CalendarGrid({
 
 const styles = StyleSheet.create({
   wrapper: {
-    gap: 8,
     borderWidth: 1,
-    padding: 12,
   },
   weekRow: {
     flexDirection: "row",
-    paddingBottom: 4,
+    height: 24,
+    alignItems: "center",
   },
   weekCell: {
     width: "14.2857%",
@@ -245,35 +289,24 @@ const styles = StyleSheet.create({
   },
   gridCell: {
     width: "14.2857%",
-    aspectRatio: 1,
-    padding: 2.5,
+    paddingVertical: 2,
   },
-  dayShell: {
-    flex: 1,
+  cellInner: {
+    alignItems: "center",
+    justifyContent: "flex-start",
+    paddingVertical: 2,
+  },
+  dayCircle: {
     alignItems: "center",
     justifyContent: "center",
-    position: "relative",
-    gap: 1,
   },
-  sessionMark: {
-    position: "absolute",
-    top: 3,
-    right: 3,
-    width: 10,
-    height: 10,
+  outOfMonthText: {
+    opacity: 0.6,
   },
-  liveDot: {
-    position: "absolute",
-    top: 4,
-    right: 4,
-    width: 6,
-    height: 6,
-    borderRadius: 999,
-  },
-  statusChip: {
-    fontSize: 9.5,
-    fontWeight: "700",
-    lineHeight: 11,
-    textAlign: "center",
+  dotsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 6,
   },
 });

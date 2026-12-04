@@ -1,21 +1,22 @@
 import { LeaveType } from "@/types";
+import { darkColors, lightColors } from "@/theme/tokens";
 
 export function getLeaveTypeLabel(leaveType: LeaveType) {
   switch (leaveType) {
     case "casual":
-      return "Casual Leave";
+      return "Casual leave";
     case "sick":
-      return "Sick Leave";
+      return "Sick leave";
     case "half_day":
-      return "Half Day";
+      return "Half day";
     case "half_day_morning":
-      return "Half Day (Morning Off)";
+      return "Half day (morning off)";
     case "half_day_afternoon":
-      return "Half Day (Afternoon Off)";
+      return "Half day (afternoon off)";
     case "paid":
-      return "Normal Paid Leave";
+      return "Paid leave";
     case "lop":
-      return "Loss of Pay";
+      return "Loss of pay";
     default:
       return "Leave";
   }
@@ -40,42 +41,44 @@ export function getLeaveTypeShortLabel(leaveType: LeaveType) {
   }
 }
 
-export function getLeaveTypeColor(leaveType: LeaveType) {
+export function getLeaveTypeTone(leaveType: LeaveType): "amber" | "blue" | "danger" {
   switch (leaveType) {
+    case "paid":
+      return "blue";
+    case "lop":
+      return "danger";
     case "casual":
-      return "#5B21B6";
     case "sick":
-      return "#A78BFA";
     case "half_day":
     case "half_day_morning":
     case "half_day_afternoon":
-      return "#8B5CF6";
-    case "paid":
-      return "#C084FC";
-    case "lop":
-      return "#E11D48";
     default:
-      return "#A78BFA";
+      return "amber";
   }
 }
 
-export function getLeaveTypeTint(leaveType: LeaveType, darkMode: boolean) {
-  switch (leaveType) {
-    case "casual":
-      return darkMode ? "rgba(91, 33, 182, 0.22)" : "rgba(91, 33, 182, 0.12)";
-    case "sick":
-      return darkMode ? "rgba(167, 139, 250, 0.20)" : "rgba(167, 139, 250, 0.14)";
-    case "half_day":
-    case "half_day_morning":
-    case "half_day_afternoon":
-      return darkMode ? "rgba(139, 92, 246, 0.20)" : "rgba(139, 92, 246, 0.12)";
-    case "paid":
-      return darkMode ? "rgba(192, 132, 252, 0.20)" : "rgba(192, 132, 252, 0.12)";
-    case "lop":
-      return darkMode ? "rgba(225, 29, 72, 0.22)" : "rgba(225, 29, 72, 0.12)";
-    default:
-      return "transparent";
+export function getLeaveTypeColor(leaveType: LeaveType, darkMode = false) {
+  const palette = darkMode ? darkColors : lightColors;
+  const tone = getLeaveTypeTone(leaveType);
+  if (tone === "blue") {
+    return palette.accentBlue;
   }
+  if (tone === "danger") {
+    return palette.danger;
+  }
+  return palette.accentAmber;
+}
+
+export function getLeaveTypeTint(leaveType: LeaveType, darkMode: boolean) {
+  const palette = darkMode ? darkColors : lightColors;
+  const tone = getLeaveTypeTone(leaveType);
+  if (tone === "blue") {
+    return palette.blueTint;
+  }
+  if (tone === "danger") {
+    return palette.dangerTint;
+  }
+  return palette.amberTint;
 }
 
 export function getLeaveCreditedWorkSec(leaveType: LeaveType, requiredWorkSec: number) {
@@ -86,7 +89,11 @@ export function getLeaveCreditedWorkSec(leaveType: LeaveType, requiredWorkSec: n
 }
 
 export function getCasualLeaveUsage(leaveType: LeaveType) {
-  return leaveType === "casual" ? 1 : (leaveType === "half_day" || leaveType === "half_day_morning" || leaveType === "half_day_afternoon") ? 0.5 : 0;
+  return leaveType === "casual"
+    ? 1
+    : leaveType === "half_day" || leaveType === "half_day_morning" || leaveType === "half_day_afternoon"
+      ? 0.5
+      : 0;
 }
 
 export function getSickLeaveUsage(leaveType: LeaveType) {

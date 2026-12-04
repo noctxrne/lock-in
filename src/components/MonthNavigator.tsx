@@ -1,11 +1,9 @@
-import { Feather } from "@expo/vector-icons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useAppContext } from "@/context/AppContext";
 import { useThemeTokens } from "@/theme";
+import { AppIcon } from "./AppIcon";
 
 export function MonthNavigator({
   label,
-  helperLabel = "Tap to jump",
   onPrev,
   onNext,
   onOpenPicker,
@@ -13,83 +11,94 @@ export function MonthNavigator({
   disabled = false,
 }: {
   label: string;
-  helperLabel?: string;
   onPrev: () => void;
   onNext: () => void;
   onOpenPicker: () => void;
   onToday: () => void;
   disabled?: boolean;
 }) {
-  const { state } = useAppContext();
-  const tokens = useThemeTokens(state.settings.darkMode);
-  const darkMode = state.settings.darkMode;
+  const tokens = useThemeTokens();
 
   return (
-    <View
-      style={[
-        styles.header,
-        {
-          backgroundColor: darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest,
-          borderColor: tokens.colors.outlineVariant,
-          borderRadius: tokens.radius.card,
-        },
-      ]}
-    >
+    <View style={styles.row}>
       <Pressable
+        accessibilityRole="button"
         accessibilityLabel="Previous month"
         disabled={disabled}
         onPress={onPrev}
-        style={[
-          styles.iconButton,
+        style={({ pressed }) => [
+          styles.arrowButton,
           {
-            backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
-            borderRadius: tokens.radius.sm,
-            opacity: disabled ? 0.5 : 1,
+            width: tokens.sizes.touchMin,
+            height: tokens.sizes.touchMin,
+            borderRadius: tokens.radius.pill,
+            backgroundColor: pressed ? tokens.colors.surfaceAlt : "transparent",
+            opacity: disabled ? 0.45 : 1,
           },
         ]}
       >
-        <Feather name="chevron-left" size={20} color={tokens.colors.onSurface} />
+        <AppIcon name="chevron-left" size="inline" color={tokens.colors.ink} />
       </Pressable>
 
-      <Pressable onPress={onOpenPicker} style={styles.centerBlock}>
-        <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface, textAlign: "center" }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${label}, jump to month`}
+        disabled={disabled}
+        onPress={onOpenPicker}
+        style={({ pressed }) => [
+          styles.centerLabel,
+          {
+            minHeight: tokens.sizes.touchMin,
+            paddingHorizontal: tokens.spacing.sm,
+            borderRadius: tokens.radius.control,
+            backgroundColor: pressed ? tokens.colors.surfaceAlt : "transparent",
+          },
+        ]}
+      >
+        <Text numberOfLines={1} style={[tokens.typography.heading, { color: tokens.colors.ink }]}>
           {label}
         </Text>
-        <Text style={[tokens.typography.badge, { color: tokens.colors.outline, fontWeight: "500" }]}>
-          {helperLabel}
-        </Text>
       </Pressable>
 
-      <View style={styles.rightGroup}>
+      <View style={styles.rightControls}>
         <Pressable
-          disabled={disabled}
-          onPress={onToday}
-          style={[
-            styles.todayButton,
-            {
-              backgroundColor: tokens.colors.secondaryContainer,
-              opacity: disabled ? 0.5 : 1,
-            },
-          ]}
-        >
-          <Text style={[tokens.typography.badge, { color: tokens.colors.onSecondaryContainer }]}>
-            Today
-          </Text>
-        </Pressable>
-        <Pressable
+          accessibilityRole="button"
           accessibilityLabel="Next month"
           disabled={disabled}
           onPress={onNext}
-          style={[
-            styles.iconButton,
+          style={({ pressed }) => [
+            styles.arrowButton,
             {
-              backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
-              borderRadius: tokens.radius.sm,
-              opacity: disabled ? 0.5 : 1,
+              width: tokens.sizes.touchMin,
+              height: tokens.sizes.touchMin,
+              borderRadius: tokens.radius.pill,
+              backgroundColor: pressed ? tokens.colors.surfaceAlt : "transparent",
+              opacity: disabled ? 0.45 : 1,
             },
           ]}
         >
-          <Feather name="chevron-right" size={20} color={tokens.colors.onSurface} />
+          <AppIcon name="chevron-right" size="inline" color={tokens.colors.ink} />
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Jump to today"
+          disabled={disabled}
+          onPress={onToday}
+          style={({ pressed }) => [
+            styles.todayButton,
+            {
+              minHeight: tokens.sizes.touchMin,
+              paddingHorizontal: tokens.spacing.sm,
+              borderRadius: tokens.radius.control,
+              backgroundColor: pressed ? tokens.colors.brandTint : "transparent",
+              opacity: disabled ? 0.45 : 1,
+            },
+          ]}
+        >
+          <Text style={[tokens.typography.secondaryStrong, { color: tokens.colors.brand }]}>
+            Today
+          </Text>
         </Pressable>
       </View>
     </View>
@@ -97,37 +106,25 @@ export function MonthNavigator({
 }
 
 const styles = StyleSheet.create({
-  header: {
-    minHeight: 60,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+  row: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 8,
   },
-  iconButton: {
-    width: 40,
-    height: 40,
+  arrowButton: {
     alignItems: "center",
     justifyContent: "center",
   },
-  centerBlock: {
+  centerLabel: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: 2,
   },
-  rightGroup: {
+  rightControls: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
   },
   todayButton: {
-    minHeight: 32,
-    paddingHorizontal: 11,
-    borderRadius: 999,
     alignItems: "center",
     justifyContent: "center",
   },

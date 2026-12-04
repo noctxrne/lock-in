@@ -1,29 +1,41 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Animated, PanResponder, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
-import { AppHeader } from "@/components/AppHeader";
-import { CenteredModal } from "@/components/CenteredModal";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { BottomSheet } from "@/components/BottomSheet";
+import { ListRow } from "@/components/ListRow";
 import { MonthNavigator } from "@/components/MonthNavigator";
-import { PunchButton } from "@/components/PunchButton";
-import { SegmentedControl } from "@/components/SegmentedControl";
 import { PrimarySessionPrompt } from "@/components/PrimarySessionPrompt";
+import { Screen } from "@/components/Screen";
+import { SegmentedControl } from "@/components/SegmentedControl";
 import { useAppContext } from "@/context/AppContext";
+import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { CalendarSubView } from "@/history-subviews/CalendarSubView";
 import { MonthlyListSubView } from "@/history-subviews/MonthlyListSubView";
-import { MonthJumpModal } from "@/modals/MonthJumpModal";
 import { CreateSessionModal } from "@/modals/CreateSessionModal";
+import { MonthJumpModal } from "@/modals/MonthJumpModal";
 import { SessionEditModal } from "@/modals/SessionEditModal";
-import { useThemeTokens } from "@/theme";
-import { formatDateLabel, formatMonthYearLabel, getMonthKey, getTodayDateKey, parseLocalDateTime, shiftMonthKey } from "@/utils/formatters";
-import { getLeaveTypeLabel } from "@/utils/leaveUtils";
-import { calculateSessionMetrics } from "@/utils/timeCalculations";
+import { useScreenHorizontalPadding, useThemeTokens } from "@/theme";
 import { LeaveType } from "@/types";
+import { formatDateLabel, formatMonthYearLabel, getMonthKey, getTodayDateKey, parseLocalDateTime, shiftMonthKey } from "@/utils/formatters";
+import { getLeaveTypeColor, getLeaveTypeLabel } from "@/utils/leaveUtils";
+import { calculateSessionMetrics } from "@/utils/timeCalculations";
 
 type ViewMode = "Calendar" | "Report";
 
+const DAY_TYPE_OPTIONS: Array<{ type: LeaveType; label: string; subtitle: string }> = [
+  { type: "casual", label: "Casual leave", subtitle: "Uses 1 day from casual quota" },
+  { type: "sick", label: "Sick leave", subtitle: "Uses 1 day from sick quota" },
+  { type: "half_day_morning", label: "Half day (morning off)", subtitle: "Uses 0.5 casual day · half target" },
+  { type: "half_day_afternoon", label: "Half day (afternoon off)", subtitle: "Uses 0.5 casual day · half target" },
+  { type: "paid", label: "Paid leave", subtitle: "Standard paid leave or holiday" },
+  { type: "lop", label: "Loss of pay", subtitle: "Unpaid leave day" },
+];
+
 export function HistoryScreen() {
   const { state, actions, setMonthKey } = useAppContext();
-  const tokens = useThemeTokens(state.settings.darkMode);
+  const tokens = useThemeTokens();
+  const horizontalPadding = useScreenHorizontalPadding();
+  const reducedMotion = useReducedMotion();
+
   const [view, setView] = useState<ViewMode>("Calendar");
   const [bodyWidth, setBodyWidth] = useState(0);
   const pagerTranslate = useRef(new Animated.Value(0)).current;
@@ -42,11 +54,13 @@ export function HistoryScreen() {
     makeActive: boolean;
   } | null>(null);
   const [calendarOverlayVisible, setCalendarOverlayVisible] = useState(false);
+
   const editingSession = useMemo(
     () => state.sessions.find((session) => session.id === editingSessionId) ?? null,
     [editingSessionId, state.sessions],
   );
   const getDaySummary = (date: string) => state.daySummaries.find((item) => item.date === date);
+
   const setHistoryMonth = useCallback(
     async (monthKey: string, nextSelectedDate?: string | null) => {
       setSelectedDate(nextSelectedDate ?? null);
@@ -54,35 +68,47 @@ export function HistoryScreen() {
     },
     [setMonthKey],
   );
+
   const moveMonth = useCallback(
     async (direction: -1 | 1) => {
       await setHistoryMonth(shiftMonthKey(state.monthKey, direction));
     },
     [setHistoryMonth, state.monthKey],
   );
+
   const handleToday = useCallback(async () => {
     const today = getTodayDateKey();
     await setHistoryMonth(getMonthKey(), view === "Calendar" ? today : null);
   }, [setHistoryMonth, view]);
-  const animateToView = useCallback((nextView: ViewMode) => {
-    if (!bodyWidth) {
+
+  const animateToView = useCallback(
+    (nextView: ViewMode) => {
       setView(nextView);
-      return;
-    }
-    setView(nextView);
-    Animated.spring(pagerTranslate, {
-      toValue: nextView === "Calendar" ? 0 : -bodyWidth,
-      useNativeDriver: true,
-      tension: 90,
-      friction: 12,
-    }).start();
-  }, [bodyWidth, pagerTranslate]);
+      if (!bodyWidth) {
+        return;
+      }
+      const targetX = nextView === "Calendar" ? 0 : -bodyWidth;
+      if (reducedMotion) {
+        pagerTranslate.setValue(targetX);
+        return;
+      }
+      Animated.timing(pagerTranslate, {
+        toValue: targetX,
+        duration: tokens.motion.state,
+        easing: tokens.motion.easeOutCubic,
+        useNativeDriver: true,
+      }).start();
+    },
+    [bodyWidth, pagerTranslate, reducedMotion, tokens.motion.easeOutCubic, tokens.motion.state],
+  );
+
   useEffect(() => {
     if (!bodyWidth) {
       return;
     }
     pagerTranslate.setValue(view === "Calendar" ? 0 : -bodyWidth);
   }, [bodyWidth, pagerTranslate]);
+
   const panResponder = useMemo(
     () =>
       PanResponder.create({
@@ -93,6 +119,7 @@ export function HistoryScreen() {
           && !createDate
           && !editingSession
           && !pendingManualSession
+          && !dayTypeModalDate
           && bodyWidth > 0
           && Math.abs(gestureState.dx) > 8
           && Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
@@ -138,36 +165,16 @@ export function HistoryScreen() {
             }
           }
 
-          if (Math.abs(gestureState.dx) < threshold && Math.abs(gestureState.vx) < flickVelocity) {
-            Animated.spring(pagerTranslate, {
-              toValue: draggedTo > -bodyWidth / 2 ? 0 : -bodyWidth,
-              useNativeDriver: true,
-              tension: 90,
-              friction: 12,
-            }).start();
-            return;
-          }
           animateToView(draggedTo > -bodyWidth / 2 ? "Calendar" : "Report");
         },
         onPanResponderTerminate: () => {
-          Animated.spring(pagerTranslate, {
-            toValue: pagerStartOffset.current > -bodyWidth / 2 ? 0 : -bodyWidth,
-            useNativeDriver: true,
-            tension: 90,
-            friction: 12,
-          }).start();
+          animateToView(pagerStartOffset.current > -bodyWidth / 2 ? "Calendar" : "Report");
         },
       }),
-    [animateToView, bodyWidth, calendarOverlayVisible, createDate, editingSession, monthJumpVisible, pagerTranslate, pendingManualSession, view],
+    [animateToView, bodyWidth, calendarOverlayVisible, createDate, dayTypeModalDate, editingSession, monthJumpVisible, pagerTranslate, pendingManualSession, view],
   );
-  const navigatorLabel = view === "Calendar"
-    ? selectedDate
-      ? formatDateLabel(selectedDate)
-      : `${formatMonthYearLabel(state.monthKey)}`
-    : formatMonthYearLabel(state.monthKey);
-  const navigatorHelper = view === "Calendar"
-    ? "Tap to jump to a date"
-    : "Tap to jump to a month";
+
+  const navigatorLabel = formatMonthYearLabel(state.monthKey);
 
   const confirmAction = (
     title: string,
@@ -201,7 +208,10 @@ export function HistoryScreen() {
       "Delete session",
       "This will remove the session and its breaks.",
       "Delete",
-      () => void actions.handleDeleteSession(sessionId),
+      () => {
+        setEditingSessionId(null);
+        void actions.handleDeleteSession(sessionId);
+      },
       true,
     );
   };
@@ -225,8 +235,8 @@ export function HistoryScreen() {
     if (creditLabel) {
       confirmAction(
         `This date is marked as ${creditLabel}`,
-        `Choose OK to remove ${creditLabel} and add the session, or Cancel to keep ${creditLabel}.`,
-        "Remove and Add Session",
+        `Remove ${creditLabel} and add the session, or cancel to keep it?`,
+        "Remove and add",
         () => {
           void (async () => {
             if (daySummary?.isPaidLeave) {
@@ -247,7 +257,7 @@ export function HistoryScreen() {
 
     const continueCreate = async () => {
       const existing = state.sessions.filter((session) => session.date === createDate);
-      if (makeActive && existing.length > 0) {
+      if (existing.length > 0) {
         const calculations = targetPunchOut
           ? calculateSessionMetrics({
               date: createDate,
@@ -256,9 +266,7 @@ export function HistoryScreen() {
               breaks: payload.breaks,
               settings: state.settings,
             })
-          : {
-              workingHoursSec: 0,
-            };
+          : { workingHoursSec: 0 };
         setPendingManualSession({
           date: createDate,
           punchIn: payload.punchIn,
@@ -295,22 +303,22 @@ export function HistoryScreen() {
       const workStart = parseLocalDateTime(`${targetDate}T${state.settings.workStartTime}:00`);
       const workEnd = parseLocalDateTime(`${targetDate}T${state.settings.workEndTime}:00`);
       if (today < workStart || today > workEnd) {
-        notifyMessage("Outside working hours", "This session cannot be made active because the current time is outside the configured working hours.");
+        notifyMessage("Outside working hours", "Current time is outside configured working hours.");
         return;
       }
 
       if (state.activeSession) {
         confirmAction(
           "Another active session exists",
-          "Only one session can stay active. Switch to this new active session?",
-          "Switch to New Active",
+          "Close the current active session and start this one?",
+          "Switch active",
           () => {
             void (async () => {
               await actions.handlePunchOut();
               if (state.sessions.filter((session) => session.date === createDate).length > 0) {
                 confirmAction(
                   "This day already has sessions",
-                  "Create this new active session and then choose which session should stay primary?",
+                  "Create this session and choose which one stays primary?",
                   "Continue",
                   () => void continueCreate(),
                 );
@@ -327,7 +335,7 @@ export function HistoryScreen() {
     if (state.sessions.filter((session) => session.date === createDate).length > 0) {
       confirmAction(
         "This day already has sessions",
-        "Create another session for this day and then choose which session should stay primary?",
+        "Create another session for this day and choose which stays primary?",
         "Continue",
         () => void continueCreate(),
       );
@@ -378,10 +386,6 @@ export function HistoryScreen() {
     });
   };
 
-  const handleAssignDayType = (date: string) => {
-    setDayTypeModalDate(date);
-  };
-
   const applyDayType = (date: string, leaveType: LeaveType | "clear") => {
     const daySummary = getDaySummary(date);
     if (leaveType === "clear") {
@@ -391,103 +395,114 @@ export function HistoryScreen() {
       return;
     }
 
-    const applyLeave = (leaveType: LeaveType) => {
-      const summary = getDaySummary(date);
-      if (summary?.sessions.length) {
-        confirmAction(
-          "This date already has a session",
-          "Replace the existing session with this day type?",
-          "Replace Session",
-          () => {
-            void (async () => {
-              for (const session of summary.sessions) {
-                await actions.handleDeleteSession(session.id);
-              }
-              await actions.handleMarkPaidLeave(date, leaveType);
-            })();
-          },
-          true,
-        );
-        return;
-      }
-      void actions.handleMarkPaidLeave(date, leaveType);
-    };
-    applyLeave(leaveType);
+    const summary = getDaySummary(date);
+    if (summary?.sessions.length) {
+      confirmAction(
+        "This date already has a session",
+        "Replace the existing session with this day type?",
+        "Replace session",
+        () => {
+          void (async () => {
+            for (const session of summary.sessions) {
+              await actions.handleDeleteSession(session.id);
+            }
+            await actions.handleMarkPaidLeave(date, leaveType);
+          })();
+        },
+        true,
+      );
+      return;
+    }
+    void actions.handleMarkPaidLeave(date, leaveType);
   };
 
+  const editingDaySessions = editingSession
+    ? state.sessions.filter((item) => item.date === editingSession.date)
+    : [];
+
   return (
-    <SafeAreaView edges={["top"]} style={[styles.screen, { backgroundColor: tokens.colors.surface }]}>
-      <AppHeader title="Timeline" />
-      <View style={[styles.topRail, { backgroundColor: tokens.colors.surface }]}>
-        <View style={styles.stickyWrap}>
-          <SegmentedControl options={["Calendar", "Report"]} value={view} onChange={animateToView} />
-        </View>
-        <View style={styles.navigatorWrap}>
-          <MonthNavigator
-            label={navigatorLabel}
-            helperLabel={navigatorHelper}
-            onPrev={() => void moveMonth(-1)}
-            onNext={() => void moveMonth(1)}
-            onOpenPicker={() => setMonthJumpVisible(true)}
-            onToday={() => void handleToday()}
-          />
-        </View>
+    <Screen title="Timeline" scroll={false}>
+      <View
+        style={{
+          paddingHorizontal: horizontalPadding,
+          paddingTop: tokens.spacing.md,
+          paddingBottom: tokens.spacing.sm,
+          gap: tokens.spacing.sm,
+          backgroundColor: tokens.colors.bg,
+        }}
+      >
+        <SegmentedControl options={["Calendar", "Report"]} value={view} onChange={animateToView} />
+        <MonthNavigator
+          label={navigatorLabel}
+          onPrev={() => void moveMonth(-1)}
+          onNext={() => void moveMonth(1)}
+          onOpenPicker={() => setMonthJumpVisible(true)}
+          onToday={() => void handleToday()}
+        />
       </View>
-      <View style={styles.bodyWrap}>
-        <View
-          style={styles.pagerViewport}
-          onLayout={(event) => {
-            const nextWidth = event.nativeEvent.layout.width;
-            if (nextWidth !== bodyWidth) {
-              setBodyWidth(nextWidth);
-            }
-          }}
-        >
-          {bodyWidth > 0 ? (
-            <Animated.View
-              style={[
-                styles.pagerRail,
-                {
-                  width: bodyWidth * 2,
-                  transform: [{ translateX: pagerTranslate }],
-                },
-              ]}
-            >
-              <View style={{ width: bodyWidth }}>
-                <ScrollView
-                  style={{ backgroundColor: tokens.colors.surface }}
-                  contentContainerStyle={styles.content}
-                  showsVerticalScrollIndicator={false}
-                  {...panResponder.panHandlers}
-                >
-                  <CalendarSubView
-                    selectedDate={selectedDate}
-                    onSelectDate={setSelectedDate}
-                    onOverlayVisibilityChange={setCalendarOverlayVisible}
-                    onEditSession={setEditingSessionId}
-                    onDeleteSession={handleDeleteSession}
-                    onCreateSession={setCreateDate}
-                    onAssignDayType={handleAssignDayType}
-                  />
-                </ScrollView>
-              </View>
-              <View style={{ width: bodyWidth }}>
-                <ScrollView
-                  style={{ backgroundColor: tokens.colors.surface }}
-                  contentContainerStyle={styles.content}
-                  showsVerticalScrollIndicator={false}
-                  {...panResponder.panHandlers}
-                >
-                  <MonthlyListSubView
-                    onEditSession={setEditingSessionId}
-                    onDeleteSession={handleDeleteSession}
-                  />
-                </ScrollView>
-              </View>
-            </Animated.View>
-          ) : null}
-        </View>
+
+      <View
+        style={styles.pagerViewport}
+        onLayout={(event) => {
+          const nextWidth = event.nativeEvent.layout.width;
+          if (nextWidth !== bodyWidth) {
+            setBodyWidth(nextWidth);
+          }
+        }}
+      >
+        {bodyWidth > 0 ? (
+          <Animated.View
+            style={[
+              styles.pagerRail,
+              {
+                width: bodyWidth * 2,
+                transform: [{ translateX: pagerTranslate }],
+              },
+            ]}
+          >
+            <View style={{ width: bodyWidth }}>
+              <ScrollView
+                style={{ backgroundColor: tokens.colors.bg }}
+                contentContainerStyle={{
+                  paddingHorizontal: horizontalPadding,
+                  paddingTop: tokens.spacing.xs,
+                  paddingBottom: tokens.spacing.xl,
+                }}
+                showsVerticalScrollIndicator={false}
+                {...panResponder.panHandlers}
+              >
+                <CalendarSubView
+                  selectedDate={selectedDate}
+                  onSelectDate={setSelectedDate}
+                  onOverlayVisibilityChange={setCalendarOverlayVisible}
+                  onEditSession={setEditingSessionId}
+                  onDeleteSession={handleDeleteSession}
+                  onCreateSession={setCreateDate}
+                  onAssignDayType={setDayTypeModalDate}
+                />
+              </ScrollView>
+            </View>
+            <View style={{ width: bodyWidth }}>
+              <ScrollView
+                style={{ backgroundColor: tokens.colors.bg }}
+                contentContainerStyle={{
+                  paddingHorizontal: horizontalPadding,
+                  paddingTop: tokens.spacing.xs,
+                  paddingBottom: tokens.spacing.xl,
+                }}
+                showsVerticalScrollIndicator={false}
+                {...panResponder.panHandlers}
+              >
+                <MonthlyListSubView
+                  onEditSession={setEditingSessionId}
+                  onDeleteSession={handleDeleteSession}
+                />
+              </ScrollView>
+            </View>
+          </Animated.View>
+        ) : null}
       </View>
+
       <MonthJumpModal
         visible={monthJumpVisible}
         monthKey={state.monthKey}
@@ -510,6 +525,7 @@ export function HistoryScreen() {
         onCancel={() => setCreateDate(null)}
         onSave={(payload) => void handleCreateSessionSave(payload)}
       />
+
       <SessionEditModal
         visible={Boolean(editingSession)}
         date={editingSession?.date ?? state.monthKey}
@@ -519,21 +535,34 @@ export function HistoryScreen() {
           if (!editingSession) {
             return;
           }
+          const targetId = editingSession.id;
+          setEditingSessionId(null);
           void actions.handleUpdateSession({
-            sessionId: editingSession.id,
+            sessionId: targetId,
             punchIn: payload.punchIn,
             punchOut: payload.punchOut,
             breaks: payload.breaks,
           });
-          setEditingSessionId(null);
         }}
+        onDelete={editingSession ? () => handleDeleteSession(editingSession.id) : undefined}
+        onSetPrimary={
+          editingSession && editingDaySessions.length > 1 && editingSession.is_primary !== 1
+            ? () => {
+                const targetId = editingSession.id;
+                const targetDate = editingSession.date;
+                setEditingSessionId(null);
+                void actions.handleSetPrimarySession(targetDate, targetId);
+              }
+            : undefined
+        }
       />
+
       <PrimarySessionPrompt
         visible={Boolean(pendingManualSession)}
         existingSessions={existingSessionsForPending}
-      pendingSessionSummary={
-        pendingManualSession
-          ? {
+        pendingSessionSummary={
+          pendingManualSession
+            ? {
                 punchIn: pendingManualSession.punchIn,
                 punchOut: pendingManualSession.punchOut,
                 workingHoursSec: pendingManualSession.workingHoursSec,
@@ -543,115 +572,82 @@ export function HistoryScreen() {
         onPick={(choice) => void confirmPrimaryChoice(choice)}
         onDismiss={() => void deferPrimaryChoice()}
       />
-      <CenteredModal visible={Boolean(dayTypeModalDate)} onClose={() => setDayTypeModalDate(null)}>
-        <Text style={[styles.dayTypeModalTitle, { color: tokens.colors.text.primary }]}>Assign Day Type</Text>
-        <Text style={[styles.dayTypeModalSubtitle, { color: tokens.colors.text.secondary }]}>Choose the day type for this date.</Text>
-        <View style={styles.dayTypeModalActions}>
-          <PunchButton size="compact" label="Casual Leave" variant="secondary" onPress={() => {
-            if (!dayTypeModalDate) {
-              return;
-            }
-            setDayTypeModalDate(null);
-            applyDayType(dayTypeModalDate, "casual");
-          }} />
-          <PunchButton size="compact" label="Sick Leave" variant="secondary" onPress={() => {
-            if (!dayTypeModalDate) {
-              return;
-            }
-            setDayTypeModalDate(null);
-            applyDayType(dayTypeModalDate, "sick");
-          }} />
-          <PunchButton size="compact" label="Half Day (Morning Off)" variant="secondary" onPress={() => {
-            if (!dayTypeModalDate) {
-              return;
-            }
-            setDayTypeModalDate(null);
-            applyDayType(dayTypeModalDate, "half_day_morning");
-          }} />
-          <PunchButton size="compact" label="Half Day (Afternoon Off)" variant="secondary" onPress={() => {
-            if (!dayTypeModalDate) {
-              return;
-            }
-            setDayTypeModalDate(null);
-            applyDayType(dayTypeModalDate, "half_day_afternoon");
-          }} />
-          <PunchButton size="compact" label="Normal Paid Leave" variant="secondary" onPress={() => {
-            if (!dayTypeModalDate) {
-              return;
-            }
-            setDayTypeModalDate(null);
-            applyDayType(dayTypeModalDate, "paid");
-          }} />
-          <PunchButton size="compact" label="Loss of Pay" variant="secondary" onPress={() => {
-            if (!dayTypeModalDate) {
-              return;
-            }
-            setDayTypeModalDate(null);
-            applyDayType(dayTypeModalDate, "lop");
-          }} />
-          {dayTypeModalDate && getDaySummary(dayTypeModalDate)?.isPaidLeave ? (
-            <PunchButton size="compact" label="Clear Day Type" onPress={() => {
-              if (!dayTypeModalDate) {
-                return;
-              }
-              setDayTypeModalDate(null);
-              applyDayType(dayTypeModalDate, "clear");
-            }} />
+
+      <BottomSheet visible={Boolean(dayTypeModalDate)} onClose={() => setDayTypeModalDate(null)}>
+        <View style={styles.sheetHeader}>
+          <Text style={[tokens.typography.heading, { color: tokens.colors.ink }]}>Day type</Text>
+          {dayTypeModalDate ? (
+            <Text style={[tokens.typography.secondary, { color: tokens.colors.inkMuted }]}>
+              {formatDateLabel(dayTypeModalDate)}
+            </Text>
           ) : null}
         </View>
-      </CenteredModal>
-    </SafeAreaView>
+
+        <View
+          style={[
+            styles.sheetListCard,
+            {
+              borderColor: tokens.colors.line,
+              borderRadius: tokens.radius.card,
+            },
+          ]}
+        >
+          {DAY_TYPE_OPTIONS.map((option, index) => (
+            <ListRow
+              key={option.type}
+              title={option.label}
+              subtitle={option.subtitle}
+              leadingDotColor={getLeaveTypeColor(option.type, tokens.darkMode)}
+              showDivider={
+                index < DAY_TYPE_OPTIONS.length - 1 ||
+                Boolean(dayTypeModalDate && getDaySummary(dayTypeModalDate)?.isPaidLeave)
+              }
+              dividerInset={tokens.spacing.lg}
+              onPress={() => {
+                if (!dayTypeModalDate) {
+                  return;
+                }
+                const targetDate = dayTypeModalDate;
+                setDayTypeModalDate(null);
+                applyDayType(targetDate, option.type);
+              }}
+            />
+          ))}
+          {dayTypeModalDate && getDaySummary(dayTypeModalDate)?.isPaidLeave ? (
+            <ListRow
+              title="Clear day type"
+              leadingDotColor={tokens.colors.danger}
+              showDivider={false}
+              onPress={() => {
+                if (!dayTypeModalDate) {
+                  return;
+                }
+                const targetDate = dayTypeModalDate;
+                setDayTypeModalDate(null);
+                applyDayType(targetDate, "clear");
+              }}
+            />
+          ) : null}
+        </View>
+      </BottomSheet>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-  },
-
-  topRail: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 6,
-    gap: 8,
-  },
-
-  stickyWrap: {
-    paddingBottom: 0,
-  },
-
-  navigatorWrap: {
-    marginTop: 0,
-  },
-
-  bodyWrap: {
-    flex: 1,
-  },
-
   pagerViewport: {
     flex: 1,
     overflow: "hidden",
   },
-
   pagerRail: {
     flexDirection: "row",
     flex: 1,
   },
-
-  content: {
-    paddingHorizontal: 16,
-    paddingTop: 6,
-    paddingBottom: 28,
+  sheetHeader: {
+    gap: 2,
   },
-  dayTypeModalTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-  },
-  dayTypeModalSubtitle: {
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  dayTypeModalActions: {
-    gap: 8,
+  sheetListCard: {
+    borderWidth: 1,
+    overflow: "hidden",
   },
 });

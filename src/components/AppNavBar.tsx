@@ -1,0 +1,151 @@
+import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useThemeTokens } from "@/theme";
+import { AppIcon, AppIconName } from "./AppIcon";
+
+const TAB_CONFIG: Record<string, { label: string; icon: AppIconName }> = {
+  Punch: { label: "Punch", icon: "fingerprint" },
+  Timeline: { label: "Timeline", icon: "calendar-month-outline" },
+  Activity: { label: "Activity", icon: "history" },
+  Settings: { label: "Settings", icon: "tune" },
+};
+
+export function AppNavBar({
+  state,
+  descriptors,
+  navigation,
+  hasUnreadActivity = false,
+}: BottomTabBarProps & { hasUnreadActivity?: boolean }) {
+  const tokens = useThemeTokens();
+  const insets = useSafeAreaInsets();
+
+  return (
+    <View
+      style={[
+        styles.bar,
+        {
+          backgroundColor: tokens.colors.surface,
+          borderTopColor: tokens.colors.line,
+          paddingBottom: insets.bottom,
+          height: tokens.sizes.navBarHeight + insets.bottom,
+        },
+      ]}
+    >
+      <View style={[styles.row, { height: tokens.sizes.navBarHeight }]}>
+        {state.routes.map((route, index) => {
+          const { options } = descriptors[route.key];
+          const focused = state.index === index;
+          const config = TAB_CONFIG[route.name] ?? {
+            label: typeof options.tabBarLabel === "string" ? options.tabBarLabel : route.name,
+            icon: "circle-outline" as AppIconName,
+          };
+          const color = focused ? tokens.colors.brand : tokens.colors.inkMuted;
+          const showUnreadDot = route.name === "Activity" && hasUnreadActivity && !focused;
+
+          const onPress = () => {
+            const event = navigation.emit({
+              type: "tabPress",
+              target: route.key,
+              canPreventDefault: true,
+            });
+            if (!focused && !event.defaultPrevented) {
+              navigation.navigate(route.name, route.params);
+            }
+          };
+
+          const onLongPress = () => {
+            navigation.emit({
+              type: "tabLongPress",
+              target: route.key,
+            });
+          };
+
+          return (
+            <Pressable
+              key={route.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: focused }}
+              accessibilityLabel={options.tabBarAccessibilityLabel ?? config.label}
+              onPress={onPress}
+              onLongPress={onLongPress}
+              style={({ pressed }) => [
+                styles.tabItem,
+                {
+                  minHeight: tokens.sizes.touchMin,
+                  minWidth: tokens.sizes.touchMin,
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.pill,
+                  {
+                    width: tokens.sizes.navPillWidth,
+                    height: tokens.sizes.navPillHeight,
+                    borderRadius: tokens.radius.pill,
+                    backgroundColor: focused ? tokens.colors.brandTint : "transparent",
+                  },
+                ]}
+              >
+                <AppIcon name={config.icon} size="nav" color={color} />
+                {showUnreadDot ? (
+                  <View
+                    style={[
+                      styles.badgeDot,
+                      {
+                        width: tokens.sizes.badgeDot,
+                        height: tokens.sizes.badgeDot,
+                        borderRadius: tokens.radius.pill,
+                        backgroundColor: tokens.colors.brand,
+                      },
+                    ]}
+                  />
+                ) : null}
+              </View>
+              <Text
+                numberOfLines={1}
+                style={[
+                  tokens.typography.micro,
+                  {
+                    color,
+                    marginTop: tokens.spacing.xs,
+                  },
+                ]}
+              >
+                {config.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  bar: {
+    borderTopWidth: 1,
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-around",
+  },
+  tabItem: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pill: {
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+  },
+  badgeDot: {
+    position: "absolute",
+    top: 3,
+    right: 11,
+  },
+});

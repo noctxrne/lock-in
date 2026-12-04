@@ -58,6 +58,86 @@ async function getBreaksBySessionId() {
 
 const JSON_RETENTION_MONTHS = 2;
 
+const VALID_LEAVE_TYPES: ReadonlySet<LeaveType> = new Set([
+  "casual",
+  "sick",
+  "half_day",
+  "half_day_morning",
+  "half_day_afternoon",
+  "paid",
+  "lop",
+]);
+
+function isValidDateKey(date: unknown): date is string {
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return false;
+  }
+  const [year, month, day] = date.split("-").map(Number);
+  const parsed = new Date(year, month - 1, day);
+  return parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day;
+}
+
+function isValidTimeHHMM(value: unknown): value is string {
+  return typeof value === "string" && /^([01]\d|2[0-3]):([0-5]\d)$/.test(value);
+}
+
+function toTimeMinutes(value: string) {
+  const [hours, minutes] = value.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
+function sanitizeSettings(raw: unknown, fallback: Settings = defaultSettings()): Settings {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return fallback;
+  }
+  const input = raw as Partial<Record<keyof Settings, unknown>>;
+  const workStartTime = isValidTimeHHMM(input.workStartTime) ? input.workStartTime : fallback.workStartTime;
+  const workEndTime =
+    isValidTimeHHMM(input.workEndTime) && toTimeMinutes(input.workEndTime) > toTimeMinutes(workStartTime)
+      ? input.workEndTime
+      : toTimeMinutes(fallback.workEndTime) > toTimeMinutes(workStartTime)
+        ? fallback.workEndTime
+        : "23:59";
+  const requiredWorkHours =
+    typeof input.requiredWorkHours === "number" && Number.isFinite(input.requiredWorkHours) && input.requiredWorkHours > 0
+      ? input.requiredWorkHours
+      : fallback.requiredWorkHours;
+  const breakAllowanceMinutes =
+    typeof input.breakAllowanceMinutes === "number" && Number.isFinite(input.breakAllowanceMinutes) && input.breakAllowanceMinutes >= 0
+      ? Math.floor(input.breakAllowanceMinutes)
+      : fallback.breakAllowanceMinutes;
+  const breakWarningThresholdMinutes =
+    typeof input.breakWarningThresholdMinutes === "number"
+    && Number.isFinite(input.breakWarningThresholdMinutes)
+    && input.breakWarningThresholdMinutes >= 0
+    && input.breakWarningThresholdMinutes <= breakAllowanceMinutes
+      ? Math.floor(input.breakWarningThresholdMinutes)
+      : Math.min(fallback.breakWarningThresholdMinutes, breakAllowanceMinutes);
+  const annualCasualLeaveCount =
+    typeof input.annualCasualLeaveCount === "number" && Number.isFinite(input.annualCasualLeaveCount) && input.annualCasualLeaveCount >= 0
+      ? Math.floor(input.annualCasualLeaveCount)
+      : fallback.annualCasualLeaveCount;
+  const annualSickLeaveCount =
+    typeof input.annualSickLeaveCount === "number" && Number.isFinite(input.annualSickLeaveCount) && input.annualSickLeaveCount >= 0
+      ? Math.floor(input.annualSickLeaveCount)
+      : fallback.annualSickLeaveCount;
+
+  return {
+    workStartTime,
+    workEndTime,
+    requiredWorkHours,
+    breakAllowanceMinutes,
+    darkMode: typeof input.darkMode === "boolean" ? input.darkMode : fallback.darkMode,
+    breakWarningThresholdMinutes,
+    annualCasualLeaveCount,
+    annualSickLeaveCount,
+    casualLeaveCarryOver:
+      typeof input.casualLeaveCarryOver === "boolean" ? input.casualLeaveCarryOver : fallback.casualLeaveCarryOver,
+    sickLeaveCarryOver:
+      typeof input.sickLeaveCarryOver === "boolean" ? input.sickLeaveCarryOver : fallback.sickLeaveCarryOver,
+  };
+}
+
 function getRetentionCutoffMonthKey(referenceDate = new Date(), retentionMonths = JSON_RETENTION_MONTHS) {
   let cutoff = getMonthKey(referenceDate);
   for (let i = 1; i < retentionMonths; i += 1) {
@@ -66,8 +146,8 @@ function getRetentionCutoffMonthKey(referenceDate = new Date(), retentionMonths 
   return cutoff;
 }
 
-function isWithinRetentionPeriod(date: string, cutoffMonthKey: string) {
-  return /^\d{4}-\d{2}/.test(date) && date.slice(0, 7) >= cutoffMonthKey;
+function isWithinRetentionPeriod(date: unknown, cutoffMonthKey: string): date is string {
+  return isValidDateKey(date) && date.slice(0, 7) >= cutoffMonthKey;
 }
 
 function applyJsonRetentionPeriod(payload: AppDataPayload, referenceDate = new Date()): AppDataPayload {
@@ -196,6 +276,9 @@ function parseLegacyTextImport(raw: string): AppDataPayload {
     const day = Number(dayLineMatch[1]);
     const detail = dayLineMatch[2].trim();
     const date = `${currentYear}-${String(currentMonth).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    if (!isValidDateKey(date)) {
+      throw new Error(`Invalid date "${date}" in import file.`);
+    }
 
     if (/^paid leave$/i.test(detail)) {
       paidLeaveDates.push({ date, leaveType: "paid" });
@@ -247,43 +330,63 @@ function normalizePayload(raw: string): AppDataPayload {
   try {
     const parsed = JSON.parse(raw) as Partial<AppDataPayload>;
     if (parsed && Array.isArray(parsed.sessions)) {
+      const sanitizedTopSettings = parsed.settings ? sanitizeSettings(parsed.settings) : undefined;
       return {
         version: 1,
         exportedAt: typeof parsed.exportedAt === "string" ? parsed.exportedAt : toIso(new Date()),
-        settings: parsed.settings,
-        sessions: parsed.sessions.map((session) => ({
-          date: session.date ?? "",
-          punchIn: session.punchIn ?? null,
-          punchOut: session.punchOut ?? null,
-          isManual: Boolean(session.isManual),
-          isAutoOut: Boolean(session.isAutoOut),
-          isPrimary: session.isPrimary !== false,
-          settings: session.settings ?? defaultSettings(),
-          breaks: Array.isArray(session.breaks)
-            ? session.breaks.map((item) => ({
-                breakIn: item.breakIn,
-                breakOut: item.breakOut ?? null,
-              }))
-            : [],
-        })),
+        settings: sanitizedTopSettings,
+        sessions: parsed.sessions
+          .filter((session) => session && isValidDateKey(session.date))
+          .map((session) => ({
+            date: session.date,
+            punchIn: typeof session.punchIn === "string" ? session.punchIn : null,
+            punchOut: typeof session.punchOut === "string" ? session.punchOut : null,
+            isManual: Boolean(session.isManual),
+            isAutoOut: Boolean(session.isAutoOut),
+            isPrimary: session.isPrimary !== false,
+            settings: sanitizeSettings(session.settings, sanitizedTopSettings ?? defaultSettings()),
+            breaks: Array.isArray(session.breaks)
+              ? session.breaks
+                  .filter((item) => item && typeof item.breakIn === "string")
+                  .map((item) => ({
+                    breakIn: item.breakIn,
+                    breakOut: typeof item.breakOut === "string" ? item.breakOut : null,
+                  }))
+              : [],
+          })),
         paidLeaveDates: Array.isArray(parsed.paidLeaveDates)
-          ? parsed.paidLeaveDates.map((item) =>
-              typeof item === "string"
-                ? { date: item, leaveType: "paid" as LeaveType }
-                : {
-                    date: item.date ?? "",
-                    leaveType: item.leaveType === "casual"
-                      || item.leaveType === "sick"
-                      || item.leaveType === "half_day"
-                      || item.leaveType === "paid"
-                      || item.leaveType === "lop"
-                      ? item.leaveType
-                      : "paid",
-                  },
+          ? parsed.paidLeaveDates
+              .map((item) =>
+                typeof item === "string"
+                  ? { date: item, leaveType: "paid" as LeaveType }
+                  : item && typeof item === "object"
+                    ? {
+                        date: typeof item.date === "string" ? item.date : "",
+                        leaveType: VALID_LEAVE_TYPES.has(item.leaveType as LeaveType)
+                          ? (item.leaveType as LeaveType)
+                          : ("paid" as LeaveType),
+                      }
+                    : { date: "", leaveType: "paid" as LeaveType },
+              )
+              .filter((item) => isValidDateKey(item.date))
+          : [],
+        dayNotes: Array.isArray(parsed.dayNotes)
+          ? parsed.dayNotes
+              .filter((item) => item && isValidDateKey(item.date) && typeof item.note === "string" && item.note.trim().length > 0)
+              .map((item) => ({ date: item.date, note: item.note.trim() }))
+          : [],
+        overtimeOffsets: Array.isArray(parsed.overtimeOffsets)
+          ? parsed.overtimeOffsets.filter(
+              (item) =>
+                item
+                && isValidDateKey(item.targetDate)
+                && typeof item.sourceYear === "number"
+                && Number.isFinite(item.sourceYear)
+                && typeof item.appliedSeconds === "number"
+                && Number.isFinite(item.appliedSeconds)
+                && item.appliedSeconds >= 0,
             )
           : [],
-        dayNotes: Array.isArray(parsed.dayNotes) ? parsed.dayNotes : [],
-        overtimeOffsets: Array.isArray(parsed.overtimeOffsets) ? parsed.overtimeOffsets : [],
       };
     }
   } catch {
@@ -332,7 +435,7 @@ export async function importAppData(raw: string, mode: "merge" | "replace" = "me
       await db.runAsync(`DELETE FROM overtime_offsets WHERE target_date IN (${placeholders})`, values);
     }
 
-    const settingsToStore = payload.settings ?? currentSettings;
+    const settingsToStore = sanitizeSettings(payload.settings, currentSettings);
     for (const [key, value] of Object.entries(settingsToStore)) {
       await db.runAsync(
         "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -341,7 +444,9 @@ export async function importAppData(raw: string, mode: "merge" | "replace" = "me
     }
 
     const nowIso = toIso(new Date());
+    const leaveByDate = new Map<string, LeaveType>();
     for (const leave of payload.paidLeaveDates) {
+      leaveByDate.set(leave.date, leave.leaveType);
       await db.runAsync("INSERT OR REPLACE INTO paid_leave_days (date, leave_type, created_at) VALUES (?, ?, ?)", [leave.date, leave.leaveType, nowIso]);
     }
     for (const note of payload.dayNotes) {
@@ -360,18 +465,39 @@ export async function importAppData(raw: string, mode: "merge" | "replace" = "me
       );
     }
 
+    const primaryAssignedDates = new Set<string>();
+    const activeAssignedDates = new Set<string>();
     for (const session of payload.sessions) {
-      const sessionSettings = session.settings ?? payload.settings ?? currentSettings;
-      const calculations = session.punchIn && session.punchOut
+      const sessionSettings = sanitizeSettings(session.settings, settingsToStore);
+      const leaveType = leaveByDate.get(session.date);
+      const isHalfDay =
+        leaveType === "half_day" || leaveType === "half_day_morning" || leaveType === "half_day_afternoon";
+
+      let effectivePunchOut = session.punchOut;
+      if (!effectivePunchOut) {
+        if (activeAssignedDates.has(session.date)) {
+          effectivePunchOut = session.punchIn ?? `${session.date}T${sessionSettings.workEndTime}:00`;
+        } else {
+          activeAssignedDates.add(session.date);
+        }
+      }
+
+      const isPrimary = session.isPrimary && !primaryAssignedDates.has(session.date);
+      if (isPrimary) {
+        primaryAssignedDates.add(session.date);
+      }
+
+      const calculations = session.punchIn && effectivePunchOut
         ? calculateSessionMetrics({
             date: session.date,
             punchIn: session.punchIn,
-            punchOut: session.punchOut,
+            punchOut: effectivePunchOut,
             breaks: session.breaks.map((item) => ({
               break_in: item.breakIn,
               break_out: item.breakOut,
             })),
             settings: sessionSettings,
+            isHalfDay,
           })
         : {
             workingHoursSec: 0,
@@ -387,16 +513,16 @@ export async function importAppData(raw: string, mode: "merge" | "replace" = "me
         [
           session.date,
           session.punchIn,
-          session.punchOut,
+          effectivePunchOut,
           session.isManual ? 1 : 0,
           session.isAutoOut ? 1 : 0,
-          session.isPrimary ? 1 : 0,
+          isPrimary ? 1 : 0,
           JSON.stringify(sessionSettings),
           calculations.workingHoursSec,
-          session.isPrimary ? calculations.overtimeSec : 0,
-          session.isPrimary ? calculations.shortfallSec : 0,
+          isPrimary ? calculations.overtimeSec : 0,
+          isPrimary ? calculations.shortfallSec : 0,
           session.punchIn ?? nowIso,
-          session.punchOut ?? nowIso,
+          effectivePunchOut ?? nowIso,
         ],
       );
 
@@ -408,5 +534,16 @@ export async function importAppData(raw: string, mode: "merge" | "replace" = "me
         );
       }
     }
+
+    await db.runAsync(
+      `INSERT INTO audit_log (event_type, session_id, description, old_value, new_value, timestamp)
+       VALUES (?, NULL, ?, NULL, ?, ?)`,
+      [
+        "DATA_IMPORT",
+        `Imported backup (${mode} mode): ${payload.sessions.length} session(s), ${payload.paidLeaveDates.length} leave day(s).`,
+        JSON.stringify({ mode, sessions: payload.sessions.length, paidLeaveDates: payload.paidLeaveDates.length }),
+        nowIso,
+      ],
+    );
   });
 }

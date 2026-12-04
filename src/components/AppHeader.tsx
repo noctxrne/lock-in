@@ -1,45 +1,106 @@
-import { Feather } from "@expo/vector-icons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useAppContext } from "@/context/AppContext";
-import { useThemeTokens } from "@/theme";
+import { useScreenHorizontalPadding, useThemeTokens } from "@/theme";
+import { AppIcon, AppIconName } from "./AppIcon";
 
-export function AppHeader({ title }: { title: string }) {
-  const { state, updateAppSetting } = useAppContext();
-  const tokens = useThemeTokens(state.settings.darkMode);
+export type HeaderRightAction =
+  | {
+      kind: "icon";
+      icon: AppIconName;
+      accessibilityLabel: string;
+      onPress: () => void;
+    }
+  | {
+      kind: "text";
+      label: string;
+      icon?: AppIconName;
+      accessibilityLabel?: string;
+      onPress: () => void;
+    };
+
+export function AppHeader({
+  title,
+  subtitle,
+  rightAction,
+}: {
+  title: string;
+  subtitle?: string;
+  rightAction?: HeaderRightAction;
+}) {
+  const tokens = useThemeTokens();
+  const horizontalPadding = useScreenHorizontalPadding();
 
   return (
     <View
       style={[
         styles.header,
         {
-          backgroundColor: tokens.colors.surface,
-          borderBottomColor: tokens.colors.outlineVariant,
+          minHeight: tokens.sizes.headerHeight,
+          paddingHorizontal: horizontalPadding,
+          backgroundColor: tokens.colors.bg,
+          borderBottomColor: tokens.colors.line,
         },
       ]}
     >
-      <Text style={[tokens.typography.screenTitle, { color: tokens.colors.onSurface }]}>
-        {title}
-      </Text>
+      <View style={styles.titleBlock}>
+        <Text
+          numberOfLines={1}
+          style={[tokens.typography.title, { color: tokens.colors.ink }]}
+        >
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text
+            numberOfLines={1}
+            style={[tokens.typography.secondary, { color: tokens.colors.inkMuted }]}
+          >
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
 
-      <Pressable
-        accessibilityLabel={state.settings.darkMode ? "Switch to light mode" : "Switch to dark mode"}
-        onPress={() => void updateAppSetting("darkMode", !state.settings.darkMode)}
-        style={({ pressed }) => [
-          styles.themeButton,
-          {
-            backgroundColor: tokens.colors.surfaceLow,
-            borderColor: tokens.colors.outlineVariant,
-            borderRadius: tokens.radius.sm,
-            opacity: pressed ? 0.75 : 1,
-          },
-        ]}
-      >
-        <Feather
-          name={state.settings.darkMode ? "sun" : "moon"}
-          size={17}
-          color={tokens.colors.onSurfaceVariant}
-        />
-      </Pressable>
+      {rightAction ? (
+        rightAction.kind === "icon" ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={rightAction.accessibilityLabel}
+            onPress={rightAction.onPress}
+            style={({ pressed }) => [
+              styles.iconHitArea,
+              {
+                minWidth: tokens.sizes.touchMin,
+                minHeight: tokens.sizes.touchMin,
+                borderRadius: tokens.radius.pill,
+                backgroundColor: pressed ? tokens.colors.surfaceAlt : "transparent",
+              },
+            ]}
+          >
+            <AppIcon name={rightAction.icon} size="header" color={tokens.colors.ink} />
+          </Pressable>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={rightAction.accessibilityLabel ?? rightAction.label}
+            onPress={rightAction.onPress}
+            style={({ pressed }) => [
+              styles.textHitArea,
+              {
+                minHeight: tokens.sizes.touchMin,
+                paddingHorizontal: tokens.spacing.sm,
+                borderRadius: tokens.radius.control,
+                backgroundColor: pressed ? tokens.colors.surfaceAlt : "transparent",
+                gap: tokens.spacing.xs,
+              },
+            ]}
+          >
+            <Text style={[tokens.typography.secondaryStrong, { color: tokens.colors.brand }]}>
+              {rightAction.label}
+            </Text>
+            {rightAction.icon ? (
+              <AppIcon name={rightAction.icon} size="inline" color={tokens.colors.brand} />
+            ) : null}
+          </Pressable>
+        )
+      ) : null}
     </View>
   );
 }
@@ -49,14 +110,19 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
     borderBottomWidth: 1,
+    paddingVertical: 6,
   },
-  themeButton: {
-    width: 34,
-    height: 34,
-    borderWidth: 1,
+  titleBlock: {
+    flex: 1,
+    justifyContent: "center",
+  },
+  iconHitArea: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  textHitArea: {
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
   },

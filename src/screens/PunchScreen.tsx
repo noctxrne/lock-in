@@ -1,538 +1,805 @@
-import { useEffect, useRef, useState } from "react";
-import { Feather } from "@expo/vector-icons";
-import {
-  AccessibilityInfo,
-  Alert,
-  Animated,
-  Easing,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { Badge } from "@/components/Badge";
-import { PunchButton } from "@/components/PunchButton";
+import { useEffect, useMemo, useState } from "react";
+import { Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { BottomSheet } from "@/components/BottomSheet";
+import { Button } from "@/components/Button";
+import { EmptyState } from "@/components/EmptyState";
+import { ListRow } from "@/components/ListRow";
+import { ProgressBar } from "@/components/ProgressBar";
 import { Screen } from "@/components/Screen";
+import { Section } from "@/components/Section";
+import { Tag } from "@/components/Tag";
 import { useAppContext } from "@/context/AppContext";
+import { getSessionsByMonth } from "@/db/sessions";
 import { useSessionStats } from "@/hooks/useSessionStats";
+import { CreateSessionModal } from "@/modals/CreateSessionModal";
+import { SessionEditModal } from "@/modals/SessionEditModal";
 import { useThemeTokens } from "@/theme";
+import { SessionWithBreaks } from "@/types";
 import {
-  formatClock,
+  formatClockParts,
   formatCompactDuration,
-  formatDuration,
+  formatDurationParts,
   formatFullDate,
-  formatTime,
+  formatHoursMinutes,
+  formatTime24,
+  getLocalDateParts,
+  getMonthKey,
+  getTodayDateKey,
   parseLocalDateTime,
+  toDateTimeOnDate,
 } from "@/utils/formatters";
+import { getLeaveTypeLabel, getLeaveTypeTone } from "@/utils/leaveUtils";
+import { calculateBreakDurationSec } from "@/utils/timeCalculations";
+
+const WEEK_LETTERS = ["M", "T", "W", "T", "F", "S", "S"] as const;
+const CHART_MAX_HEIGHT = 24;
+
+function getWeekDays(referenceDate: Date) {
+  const local = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
+  const sundayIdx = local.getDay();
+  const mondayOffset = sundayIdx === 0 ? -6 : 1 - sundayIdx;
+  const monday = new Date(local);
+  monday.setDate(local.getDate() + mondayOffset);
+
+  return Array.from({ length: 7 }, (_, index) => {
+    const dayDate = new Date(monday);
+    dayDate.setDate(monday.getDate() + index);
+    const parts = getLocalDateParts(dayDate);
+    return {
+      dateKey: `${parts.year}-${parts.month}-${parts.day}`,
+      monthKey: getMonthKey(dayDate),
+      letter: WEEK_LETTERS[index],
+    };
+  });
+}
 
 export function PunchScreen() {
   const { state, actions } = useAppContext();
-  const tokens = useThemeTokens(state.settings.darkMode);
-  const darkMode = state.settings.darkMode;
-  const [now, setNow] = useState(new Date());
+  const tokens = useThemeTokens();
+  const [now, setNow] = useState(() => new Date());
   const {
     active,
-    breakCount,
     breakDurationSec,
     breakRemainingSec,
     isOnBreak,
     lateArrivalSec,
     requiredPunchOutIso,
   } = useSessionStats(now);
-  const [showRequiredPunchOut, setShowRequiredPunchOut] = useState(false);
-  const [viewportHeight, setViewportHeight] = useState(0);
-  const [topBlockHeight, setTopBlockHeight] = useState(0);
-  const [reduceMotion, setReduceMotion] = useState(false);
-  const heroTranslateY = useRef(new Animated.Value(0)).current;
-  const activeDetailsOpacity = useRef(new Animated.Value(active ? 1 : 0)).current;
-  const hasPositionedRef = useRef(false);
 
-  const isHalfDay =
-    state.activeLeaveType === "half_day" ||
-    state.activeLeaveType === "half_day_morning" ||
-    state.activeLeaveType === "half_day_afternoon";
-  const breakAllowanceSec = isHalfDay
-    ? (state.settings.breakAllowanceMinutes * 60) / 2
-    : state.settings.breakAllowanceMinutes * 60;
-  const safeAllowanceSec = Math.max(1, breakAllowanceSec);
-  const targetWorkSec = Math.round(
-    (isHalfDay ? state.settings.requiredWorkHours / 2 : state.settings.requiredWorkHours) * 3600,
-  );
+  const [showRequiredPunchOut, setShowRequiredPunchOut] = useState(false);
+  const [showAllSessionsSheet, setShowAllSessionsSheet] = useState(false);
+  const [createVisible, setCreateVisible] = useState(false);
+  const [editingSession, setEditingSession] = useState<SessionWithBreaks | null>(null);
+  const [weekSessions, setWeekSessions] = useState<SessionWithBreaks[]>([]);
 
   useEffect(() => {
     const interval = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(interval);
   }, []);
 
-  useEffect(() => {
-    void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
-  }, []);
+  const todayKey = getTodayDateKey(now);
+  const weekDays = useMemo(() => getWeekDays(now), [todayKey]);
 
   useEffect(() => {
-    if (!viewportHeight || !topBlockHeight) {
-      return;
-    }
+    let mounted = true;
+    const monthKeys = [...new Set(weekDays.map((item) => item.monthKey))];
+    void Promise.all(monthKeys.map((mk) => getSessionsByMonth(mk)))
+      .then((results) => {
+        if (mounted) {
+          setWeekSessions(results.flat());
+        }
+      })
+      .catch(() => {
+        // Fallback silently to state.sessions if unavailable
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [state.sessions, weekDays]);
 
-    const centeredOffset = Math.max(0, (viewportHeight - topBlockHeight - 40) / 2);
-    const targetY = active ? 0 : centeredOffset;
+  const isHalfDay =
+    state.activeLeaveType === "half_day" ||
+    state.activeLeaveType === "half_day_morning" ||
+    state.activeLeaveType === "half_day_afternoon";
 
-    if (!hasPositionedRef.current || reduceMotion) {
-      hasPositionedRef.current = true;
-      heroTranslateY.setValue(targetY);
-      activeDetailsOpacity.setValue(active ? 1 : 0);
-      return;
-    }
+  const breakAllowanceSec = isHalfDay
+    ? (state.settings.breakAllowanceMinutes * 60) / 2
+    : state.settings.breakAllowanceMinutes * 60;
 
-    Animated.parallel([
-      Animated.timing(heroTranslateY, {
-        toValue: targetY,
-        duration: 240,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.timing(activeDetailsOpacity, {
-        toValue: active ? 1 : 0,
-        duration: 200,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [active, activeDetailsOpacity, heroTranslateY, reduceMotion, topBlockHeight, viewportHeight]);
+  const targetWorkSec = Math.max(
+    1,
+    Math.round((isHalfDay ? state.settings.requiredWorkHours / 2 : state.settings.requiredWorkHours) * 3600),
+  );
 
-  const elapsedSec = active?.punch_in
+  const todaySummary = useMemo(
+    () => state.daySummaries.find((item) => item.date === todayKey),
+    [state.daySummaries, todayKey],
+  );
+
+  const todaySessions = useMemo(
+    () =>
+      state.sessions
+        .filter((item) => item.date === todayKey)
+        .sort((a, b) => (a.punch_in ?? "").localeCompare(b.punch_in ?? "")),
+    [state.sessions, todayKey],
+  );
+
+  const elapsedActiveGrossSec = active?.punch_in
     ? Math.max(0, Math.floor((now.getTime() - parseLocalDateTime(active.punch_in).getTime()) / 1000))
     : 0;
-  const lateSegmentSec = Math.min(lateArrivalSec, breakAllowanceSec);
-  const breakSegmentSec = Math.min(breakDurationSec, Math.max(0, breakAllowanceSec - lateSegmentSec));
-  const remainingSegmentSec = Math.max(0, breakAllowanceSec - lateSegmentSec - breakSegmentSec);
+  const liveNetWorkedSec = Math.max(0, elapsedActiveGrossSec - breakDurationSec);
+
+  const completedTodaySec = todaySummary?.totalWorkingHoursSec ?? 0;
+  const workedTodaySec = active
+    ? active.is_primary === 1
+      ? liveNetWorkedSec
+      : completedTodaySec + liveNetWorkedSec
+    : completedTodaySec;
+
+  const isOverTarget = workedTodaySec > targetWorkSec;
+  const isTargetReached = workedTodaySec >= targetWorkSec;
+  const progressRatio = Math.min(1, workedTodaySec / targetWorkSec);
   const exceededBreakSec = Math.max(0, lateArrivalSec + breakDurationSec - breakAllowanceSec);
+
+  const workStartToday = toDateTimeOnDate(todayKey, state.settings.workStartTime);
+  const earlyStartAheadSec =
+    active?.punch_in && parseLocalDateTime(active.punch_in) < workStartToday
+      ? Math.floor((workStartToday.getTime() - parseLocalDateTime(active.punch_in).getTime()) / 1000)
+      : 0;
+
+  const deltaDisplay = useMemo(() => {
+    if (isOverTarget) {
+      return {
+        text: `+${formatCompactDuration(workedTodaySec - targetWorkSec)} overtime`,
+        color: tokens.colors.accentAmber,
+        barTone: "amber" as const,
+      };
+    }
+    if (isTargetReached) {
+      return {
+        text: "Target met",
+        color: tokens.colors.brand,
+        barTone: "brand" as const,
+      };
+    }
+    const remainingSec = Math.max(0, targetWorkSec - workedTodaySec);
+    if (active && earlyStartAheadSec >= 60) {
+      return {
+        text: `+${formatCompactDuration(earlyStartAheadSec)} ahead · ${formatHoursMinutes(remainingSec)} left`,
+        color: tokens.colors.brand,
+        barTone: "brand" as const,
+      };
+    }
+    return {
+      text: `${formatHoursMinutes(remainingSec)} remaining`,
+      color: tokens.colors.inkMuted,
+      barTone: "brand" as const,
+    };
+  }, [active, earlyStartAheadSec, isOverTarget, isTargetReached, targetWorkSec, tokens.colors.accentAmber, tokens.colors.brand, tokens.colors.inkMuted, workedTodaySec]);
+
+  const statusTag = useMemo(() => {
+    if (isOnBreak) {
+      const openBreak = active?.breaks.find((item) => !item.break_out);
+      const since = openBreak ? formatTime24(openBreak.break_in) : "";
+      return {
+        label: since ? `On break · since ${since}` : "On break",
+        tone: "amber" as const,
+      };
+    }
+    if (active) {
+      return {
+        label: `On shift · since ${formatTime24(active.punch_in)}`,
+        tone: isOverTarget ? ("amber" as const) : ("brand" as const),
+      };
+    }
+    if (isTargetReached && todaySessions.length > 0) {
+      return {
+        label: isOverTarget ? "Shift complete · overtime" : "Shift complete",
+        tone: isOverTarget ? ("amber" as const) : ("brand" as const),
+      };
+    }
+    return {
+      label: "Off shift",
+      tone: "neutral" as const,
+    };
+  }, [active, isOnBreak, isOverTarget, isTargetReached, todaySessions.length]);
+
+  const clockParts = formatClockParts(now);
+  const timerParts = formatDurationParts(liveNetWorkedSec);
+
+  const weekBars = useMemo(() => {
+    const source = weekSessions.length > 0 ? weekSessions : state.sessions;
+    const byDate = new Map<string, number>();
+
+    for (const session of source) {
+      if (session.is_primary !== 1) {
+        continue;
+      }
+      if (!session.punch_out && session.date === todayKey) {
+        byDate.set(session.date, liveNetWorkedSec);
+      } else {
+        byDate.set(session.date, session.working_hours_sec);
+      }
+    }
+
+    const maxScale = Math.max(targetWorkSec * 1.15, ...[...byDate.values()]);
+
+    return weekDays.map((day) => {
+      const sec = byDate.get(day.dateKey) ?? 0;
+      const ratio = sec > 0 ? Math.min(1, sec / Math.max(1, maxScale)) : 0;
+      const barHeight = sec > 0 ? Math.max(3, Math.round(ratio * CHART_MAX_HEIGHT)) : 0;
+      const targetRatio = Math.min(1, targetWorkSec / Math.max(1, maxScale));
+      return {
+        ...day,
+        sec,
+        barHeight,
+        targetBottom: Math.round(targetRatio * CHART_MAX_HEIGHT),
+        isToday: day.dateKey === todayKey,
+        isOver: sec > targetWorkSec,
+      };
+    });
+  }, [liveNetWorkedSec, state.sessions, targetWorkSec, todayKey, weekDays, weekSessions]);
+
+  const weekTotalSec = useMemo(
+    () => weekBars.reduce((sum, item) => sum + item.sec, 0),
+    [weekBars],
+  );
 
   const confirmPunchOut = () => {
     if (Platform.OS === "web" && typeof window !== "undefined") {
-      if (window.confirm("Punch out? This will close the current session.")) {
+      if (window.confirm("Punch out? This will close your active session.")) {
         void actions.handlePunchOut();
       }
       return;
     }
 
-    Alert.alert("Punch out?", "This will close the current session.", [
+    Alert.alert("Punch out?", "This will close your active session.", [
       { text: "Cancel", style: "cancel" },
       {
-        text: "Punch Out",
+        text: "Punch out",
         style: "destructive",
         onPress: () => void actions.handlePunchOut(),
       },
     ]);
   };
 
-  const cardBg = darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest;
+  const confirmDiscardActive = () => {
+    if (!active) {
+      return;
+    }
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      if (window.confirm("Discard this active session? This cannot be undone.")) {
+        void actions.handleDeleteSession(active.id);
+      }
+      return;
+    }
 
-  return (
-    <Screen title="Lock-In" scroll={false} contentStyle={styles.screenWrapper}>
-      <View
-        style={styles.viewport}
-        onLayout={(event) => {
-          const nextHeight = event.nativeEvent.layout.height;
-          if (nextHeight > 0 && nextHeight !== viewportHeight) {
-            setViewportHeight(nextHeight);
-          }
-        }}
-      >
-        <ScrollView
-          contentContainerStyle={styles.screenContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          <Animated.View
+    Alert.alert("Discard session?", "This active session and its breaks will be deleted.", [
+      { text: "Keep session", style: "cancel" },
+      {
+        text: "Discard session",
+        style: "destructive",
+        onPress: () => void actions.handleDeleteSession(active.id),
+      },
+    ]);
+  };
+
+  const handleConfirmDeleteSession = (sessionId: number) => {
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      if (window.confirm("Delete this session and its breaks?")) {
+        setEditingSession(null);
+        void actions.handleDeleteSession(sessionId);
+      }
+      return;
+    }
+
+    Alert.alert("Delete session?", "This will remove the session and its breaks.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: () => {
+          setEditingSession(null);
+          void actions.handleDeleteSession(sessionId);
+        },
+      },
+    ]);
+  };
+
+  const visibleSessions = todaySessions.slice(0, 3);
+  const headerSubtitle = formatFullDate(now);
+
+  if (!state.ready) {
+    return (
+      <Screen title="Lock-In" subtitle={headerSubtitle}>
+        <View style={{ gap: tokens.spacing.md }}>
+          <View style={[styles.skeletonPill, { backgroundColor: tokens.colors.surfaceAlt, borderRadius: tokens.radius.pill }]} />
+          <View
             style={[
-              styles.heroGroup,
+              styles.skeletonHero,
               {
-                transform: [{ translateY: heroTranslateY }],
+                backgroundColor: tokens.colors.surface,
+                borderColor: tokens.colors.line,
+                borderRadius: tokens.radius.card,
               },
             ]}
-            onLayout={(event) => {
-              const nextHeight = event.nativeEvent.layout.height;
-              if (nextHeight > 0 && !active) {
-                setTopBlockHeight(nextHeight);
-              }
-            }}
-          >
-            <View style={styles.heroCenter}>
-              <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
-                {formatFullDate(now)}
+          />
+          <View
+            style={[
+              styles.skeletonButton,
+              {
+                backgroundColor: tokens.colors.surfaceAlt,
+                borderRadius: tokens.radius.card,
+              },
+            ]}
+          />
+        </View>
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen
+      title="Lock-In"
+      subtitle={headerSubtitle}
+      rightAction={{
+        kind: "icon",
+        icon: "plus",
+        accessibilityLabel: "Add manual entry",
+        onPress: () => setCreateVisible(true),
+      }}
+      contentStyle={{ paddingTop: tokens.spacing.sm, paddingBottom: tokens.spacing.lg, gap: tokens.spacing.md }}
+    >
+      {/* 1. Status line */}
+      <View style={[styles.statusLine, { gap: tokens.spacing.sm }]}>
+        <Tag label={statusTag.label} tone={statusTag.tone} dot />
+        {state.activeLeaveType ? (
+          <Tag
+            label={getLeaveTypeLabel(state.activeLeaveType)}
+            tone={getLeaveTypeTone(state.activeLeaveType)}
+          />
+        ) : null}
+      </View>
+
+      {/* 2. Progress block + 3. Live timer */}
+      <View
+        style={[
+          styles.heroCard,
+          {
+            backgroundColor: tokens.colors.surface,
+            borderColor: tokens.colors.line,
+            borderRadius: tokens.radius.card,
+            padding: tokens.spacing.md,
+            gap: tokens.spacing.sm,
+          },
+        ]}
+      >
+        <View style={{ gap: tokens.spacing.xs }}>
+          <View style={styles.heroHeaderRow}>
+            <View style={[styles.heroAmountRow, { gap: tokens.spacing.xs }]}>
+              <Text style={[tokens.typography.display, { color: tokens.colors.ink }]}>
+                {formatHoursMinutes(workedTodaySec)}
               </Text>
-              <Text style={[tokens.typography.heroClock, { color: tokens.colors.onSurface }]}>
-                {formatClock(now)}
+              <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: tokens.colors.inkMuted }]}>
+                of {formatHoursMinutes(targetWorkSec)}
               </Text>
-              {!active ? (
-                <Text style={[tokens.typography.bodySm, { color: tokens.colors.outline }]}>
-                  {formatCompactDuration(targetWorkSec)} daily target · {state.settings.workStartTime}–{state.settings.workEndTime}
-                </Text>
-              ) : null}
             </View>
+          </View>
 
-            {active ? (
-              <View
-                style={[
-                  styles.card,
-                  {
-                    backgroundColor: cardBg,
-                    borderColor: tokens.colors.outlineVariant,
-                    borderRadius: tokens.radius.card,
-                  },
-                ]}
-              >
-                <View style={styles.cardHeader}>
-                  <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>
-                    Current Session
-                  </Text>
-                  <Badge
-                    label={isOnBreak ? "On Break" : "Live"}
-                    tone={isOnBreak ? "warning" : "accent"}
-                    dot
-                  />
-                </View>
+          <ProgressBar
+            progress={progressRatio}
+            tone={deltaDisplay.barTone}
+            accessibilityLabel={`Daily work progress: ${formatHoursMinutes(workedTodaySec)} of ${formatHoursMinutes(targetWorkSec)}`}
+          />
 
-                <View style={styles.timerRow}>
-                  <Text style={[tokens.typography.timer, { color: tokens.colors.onSurface }]}>
-                    {formatDuration(elapsedSec)}
-                  </Text>
-                  <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
-                    Target {formatCompactDuration(targetWorkSec)}
-                  </Text>
-                </View>
+          <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: deltaDisplay.color }]}>
+            {deltaDisplay.text}
+          </Text>
+        </View>
 
-                <View style={[styles.metaGrid, { borderTopColor: tokens.colors.outlineVariant }]}>
-                  <View style={styles.metaCell}>
-                    <Text style={[tokens.typography.bodySm, { color: tokens.colors.outline }]}>Punched in</Text>
-                    <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>
-                      {formatTime(active.punch_in)}
-                    </Text>
-                  </View>
-                  <View style={styles.metaCell}>
-                    <Text style={[tokens.typography.bodySm, { color: tokens.colors.outline }]}>Breaks</Text>
-                    <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>
-                      {breakCount} ({formatCompactDuration(breakDurationSec)})
-                    </Text>
-                  </View>
-                </View>
+        <View style={[styles.hairline, { backgroundColor: tokens.colors.line }]} />
 
-                {requiredPunchOutIso ? (
-                  <View style={styles.requiredOutWrap}>
-                    <Pressable
-                      onPress={() => setShowRequiredPunchOut((current) => !current)}
-                      style={styles.inlineToggle}
-                    >
-                      <Text style={[tokens.typography.badge, { color: tokens.colors.primary }]}>
-                        {showRequiredPunchOut ? "Hide required punch-out" : "Show required punch-out"}
-                      </Text>
-                      <Feather
-                        name={showRequiredPunchOut ? "chevron-up" : "chevron-down"}
-                        size={15}
-                        color={tokens.colors.primary}
-                      />
-                    </Pressable>
-
-                    {showRequiredPunchOut ? (
-                      <View
-                        style={[
-                          styles.requiredOutReveal,
-                          {
-                            backgroundColor: tokens.colors.secondaryContainer,
-                            borderRadius: tokens.radius.sm,
-                          },
-                        ]}
-                      >
-                        <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSecondaryContainer }]}>
-                          Required punch-out
-                        </Text>
-                        <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSecondaryContainer }]}>
-                          {formatTime(requiredPunchOutIso)}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-                ) : null}
-              </View>
-            ) : null}
-
-            {!active ? (
-              <View style={styles.singleActionWrap}>
-                <PunchButton label="Punch In" icon="log-in" onPress={() => void actions.handlePunchIn()} />
-              </View>
-            ) : null}
-          </Animated.View>
+        <View style={{ gap: tokens.spacing.xs }}>
+          <View style={[styles.clockBaselineRow, { gap: tokens.spacing.xs }]}>
+            <Text style={[tokens.typography.clock, { color: tokens.colors.ink }]}>
+              {active ? timerParts.hoursMinutes : clockParts.time}
+            </Text>
+            <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: tokens.colors.inkMuted }]}>
+              {active ? `:${timerParts.seconds}` : clockParts.meridiem}
+            </Text>
+          </View>
 
           {active ? (
-            <Animated.View style={[styles.activeSection, { opacity: activeDetailsOpacity }]}>
-              <View
-                style={[
-                  styles.card,
-                  {
-                    backgroundColor: cardBg,
-                    borderColor: tokens.colors.outlineVariant,
-                    borderRadius: tokens.radius.card,
-                  },
-                ]}
-              >
-                <View style={styles.cardHeader}>
-                  <View style={styles.breakTitleWrap}>
-                    <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>
-                      Break Allowance
-                    </Text>
-                    <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
-                      {isOnBreak
-                        ? "Break timer running"
-                        : `${Math.round(breakAllowanceSec / 60)}m daily buffer`}
-                    </Text>
-                  </View>
-                  <Text
-                    style={[
-                      tokens.typography.monoMd,
+            <View style={{ gap: tokens.spacing.xs }}>
+              <View style={[styles.metaRow, { gap: tokens.spacing.sm }]}>
+                <Text
+                  style={[
+                    tokens.typography.secondary,
+                    tokens.tabularNums,
+                    { color: exceededBreakSec > 0 ? tokens.colors.danger : tokens.colors.inkMuted },
+                  ]}
+                >
+                  {exceededBreakSec > 0
+                    ? `Break exceeded by ${formatCompactDuration(exceededBreakSec)}`
+                    : `Break buffer ${formatCompactDuration(breakRemainingSec)} left`}
+                </Text>
+                {requiredPunchOutIso ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={showRequiredPunchOut ? "Hide target punch-out" : "Show target punch-out"}
+                    onPress={() => setShowRequiredPunchOut((current) => !current)}
+                    style={({ pressed }) => [
+                      styles.estOutButton,
                       {
-                        color:
-                          exceededBreakSec > 0
-                            ? tokens.colors.danger
-                            : isOnBreak
-                              ? tokens.colors.warning
-                              : tokens.colors.success,
+                        minHeight: tokens.sizes.touchMin,
+                        paddingHorizontal: tokens.spacing.xs,
+                        marginVertical: -tokens.spacing.sm,
+                        opacity: pressed ? 0.65 : 1,
                       },
                     ]}
                   >
-                    {exceededBreakSec > 0
-                      ? `-${formatCompactDuration(exceededBreakSec)}`
-                      : `${formatCompactDuration(breakRemainingSec)} left`}
+                    <Text style={[tokens.typography.secondaryStrong, tokens.tabularNums, { color: tokens.colors.brand }]}>
+                      {showRequiredPunchOut ? `Out ${formatTime24(requiredPunchOutIso)}` : "Est. punch-out"}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+          ) : null}
+        </View>
+      </View>
+
+      {/* 4. Actions */}
+      <View style={{ gap: tokens.spacing.sm }}>
+        {!active ? (
+          <>
+            <Button
+              label="Punch in"
+              variant="primary"
+              icon="fingerprint"
+              fullWidth
+              onPress={() => void actions.handlePunchIn()}
+            />
+            <Button
+              label="Add entry"
+              variant="secondary"
+              icon="plus"
+              fullWidth
+              onPress={() => setCreateVisible(true)}
+            />
+          </>
+        ) : isOnBreak ? (
+          <>
+            <Button
+              label="End break"
+              variant="primary"
+              icon="play-outline"
+              fullWidth
+              onPress={() => void actions.handleBreakToggle()}
+            />
+            <Button
+              label="Punch out"
+              variant="secondary"
+              icon="logout"
+              fullWidth
+              onPress={confirmPunchOut}
+            />
+            <Button
+              label="Discard session"
+              variant="dangerText"
+              size="compact"
+              fullWidth
+              onPress={confirmDiscardActive}
+            />
+          </>
+        ) : (
+          <>
+            <Button
+              label="Punch out"
+              variant="primary"
+              icon="logout"
+              fullWidth
+              onPress={confirmPunchOut}
+            />
+            <Button
+              label="Start break"
+              variant="secondary"
+              icon="coffee-outline"
+              fullWidth
+              onPress={() => void actions.handleBreakToggle()}
+            />
+            <Button
+              label="Discard session"
+              variant="dangerText"
+              size="compact"
+              fullWidth
+              onPress={confirmDiscardActive}
+            />
+          </>
+        )}
+      </View>
+
+      {/* 5. Today's sessions */}
+      <Section
+        title="Today's sessions"
+        actionLabel={todaySessions.length > 3 ? "View all" : undefined}
+        onActionPress={todaySessions.length > 3 ? () => setShowAllSessionsSheet(true) : undefined}
+        card
+      >
+        {todaySessions.length === 0 ? (
+          <EmptyState
+            compact
+            icon="clock-outline"
+            heading="No sessions yet"
+            body="Punch in or add a manual entry."
+            actionLabel="Add entry"
+            onAction={() => setCreateVisible(true)}
+          />
+        ) : (
+          visibleSessions.map((session, index) => {
+            const isLive = !session.punch_out;
+            const sessionDuration = isLive ? liveNetWorkedSec : session.working_hours_sec;
+            const breakCount = session.breaks.length;
+            const breakDur = calculateBreakDurationSec(session.breaks, session.punch_out);
+            const subtitle =
+              breakCount > 0
+                ? `${breakCount} break${breakCount === 1 ? "" : "s"} · ${formatCompactDuration(breakDur)}`
+                : todaySessions.length > 1 && session.is_primary === 1
+                  ? "Primary session"
+                  : undefined;
+
+            return (
+              <ListRow
+                key={session.id}
+                title={`${formatTime24(session.punch_in)} – ${isLive ? "Live" : formatTime24(session.punch_out)}`}
+                subtitle={subtitle}
+                trailing={
+                  <Text style={[tokens.typography.heading, tokens.tabularNums, { color: tokens.colors.ink }]}>
+                    {formatHoursMinutes(sessionDuration)}
                   </Text>
-                </View>
+                }
+                chevron
+                showDivider={index < visibleSessions.length - 1}
+                dividerInset={tokens.spacing.lg}
+                onPress={() => setEditingSession(session)}
+                accessibilityLabel={`Session ${formatTime24(session.punch_in)} to ${isLive ? "now" : formatTime24(session.punch_out)}, ${formatHoursMinutes(sessionDuration)}. Tap to edit.`}
+              />
+            );
+          })
+        )}
+      </Section>
 
-                <View style={[styles.progressTrack, { backgroundColor: tokens.colors.surfaceHigh }]}>
-                  {lateSegmentSec > 0 ? (
-                    <View
-                      style={[
-                        styles.progressSegment,
-                        {
-                          backgroundColor: tokens.colors.warning,
-                          width: `${(lateSegmentSec / safeAllowanceSec) * 100}%`,
-                        },
-                      ]}
-                    />
-                  ) : null}
-                  {breakSegmentSec > 0 ? (
-                    <View
-                      style={[
-                        styles.progressSegment,
-                        {
-                          backgroundColor: tokens.colors.accent,
-                          width: `${(breakSegmentSec / safeAllowanceSec) * 100}%`,
-                        },
-                      ]}
-                    />
-                  ) : null}
-                  {remainingSegmentSec > 0 ? (
-                    <View
-                      style={[
-                        styles.progressSegment,
-                        {
-                          backgroundColor: tokens.colors.success,
-                          width: `${(remainingSegmentSec / safeAllowanceSec) * 100}%`,
-                        },
-                      ]}
-                    />
-                  ) : null}
-                </View>
-
-                <View style={styles.legendRow}>
-                  <View style={styles.legendItem}>
-                    <View style={[styles.legendDot, { backgroundColor: tokens.colors.warning }]} />
-                    <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
-                      Late {formatCompactDuration(lateArrivalSec)}
-                    </Text>
-                  </View>
-                  <View style={styles.legendItem}>
-                    <View style={[styles.legendDot, { backgroundColor: tokens.colors.accent }]} />
-                    <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
-                      Break {formatCompactDuration(breakDurationSec)}
-                    </Text>
-                  </View>
-                  <View style={styles.legendItem}>
-                    <View style={[styles.legendDot, { backgroundColor: tokens.colors.success }]} />
-                    <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
-                      Left {formatCompactDuration(breakRemainingSec)}
-                    </Text>
-                  </View>
-                </View>
-
-                {exceededBreakSec > 0 ? (
+      {/* 6. This week */}
+      <Section
+        title={`This week · ${formatHoursMinutes(weekTotalSec)}`}
+        card
+      >
+        <View style={{ padding: tokens.spacing.md, gap: tokens.spacing.xs }}>
+          <View style={styles.chartWrap}>
+            <View
+              pointerEvents="none"
+              style={[
+                styles.targetDash,
+                {
+                  bottom: weekBars[0]?.targetBottom ?? CHART_MAX_HEIGHT,
+                  borderColor: tokens.colors.lineStrong,
+                },
+              ]}
+            />
+            <View style={[styles.weekGrid, { gap: tokens.spacing.sm }]}>
+              {weekBars.map((bar) => (
+                <View key={bar.dateKey} style={styles.weekCol}>
                   <View
                     style={[
-                      styles.exceededBanner,
-                      { backgroundColor: tokens.colors.errorContainer, borderRadius: tokens.radius.sm },
+                      styles.barSlot,
+                      {
+                        width: tokens.spacing.lg,
+                        height: CHART_MAX_HEIGHT,
+                        backgroundColor: bar.isToday ? tokens.colors.brandTint : "transparent",
+                        borderRadius: tokens.radius.control,
+                      },
                     ]}
                   >
-                    <Text style={[tokens.typography.badge, { color: tokens.colors.onErrorContainer }]}>
-                      Exceeded by {formatDuration(exceededBreakSec)}
-                    </Text>
+                    {bar.barHeight > 0 ? (
+                      <View
+                        style={[
+                          styles.barFill,
+                          {
+                            width: tokens.spacing.sm,
+                            height: Math.min(CHART_MAX_HEIGHT, bar.barHeight),
+                            backgroundColor: bar.isOver ? tokens.colors.accentAmber : tokens.colors.brand,
+                            borderRadius: tokens.radius.pill,
+                          },
+                        ]}
+                      />
+                    ) : null}
                   </View>
-                ) : null}
+                  <Text
+                    style={[
+                      tokens.typography.label,
+                      {
+                        color: bar.isToday ? tokens.colors.brand : tokens.colors.inkMuted,
+                        marginTop: tokens.spacing.xs,
+                      },
+                    ]}
+                  >
+                    {bar.letter}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        </View>
+      </Section>
 
-                {active.breaks.length > 0 ? (
-                  <View style={[styles.breakListWrap, { borderTopColor: tokens.colors.outlineVariant }]}>
-                    {active.breaks.map((item, index) => (
-                      <View key={`${item.id}-${index}`} style={styles.breakRow}>
-                        <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurface }]}>
-                          Break {index + 1}
-                        </Text>
-                        <Text style={[tokens.typography.monoSm, { color: tokens.colors.onSurfaceVariant }]}>
-                          {formatTime(item.break_in)} – {formatTime(item.break_out)}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
-                ) : null}
-              </View>
+      {/* All sessions sheet */}
+      <BottomSheet visible={showAllSessionsSheet} onClose={() => setShowAllSessionsSheet(false)}>
+        <Text style={[tokens.typography.heading, { color: tokens.colors.ink }]}>
+          Today's sessions
+        </Text>
+        <View
+          style={[
+            styles.sheetList,
+            {
+              borderColor: tokens.colors.line,
+              borderRadius: tokens.radius.card,
+            },
+          ]}
+        >
+          {todaySessions.map((session, index) => {
+            const isLive = !session.punch_out;
+            const sessionDuration = isLive ? liveNetWorkedSec : session.working_hours_sec;
+            return (
+              <ListRow
+                key={session.id}
+                title={`${formatTime24(session.punch_in)} – ${isLive ? "Live" : formatTime24(session.punch_out)}`}
+                subtitle={session.is_primary === 1 ? "Primary session" : undefined}
+                trailing={
+                  <Text style={[tokens.typography.heading, tokens.tabularNums, { color: tokens.colors.ink }]}>
+                    {formatHoursMinutes(sessionDuration)}
+                  </Text>
+                }
+                chevron
+                showDivider={index < todaySessions.length - 1}
+                dividerInset={tokens.spacing.lg}
+                onPress={() => {
+                  setShowAllSessionsSheet(false);
+                  setEditingSession(session);
+                }}
+              />
+            );
+          })}
+        </View>
+      </BottomSheet>
 
-              <View style={styles.actions}>
-                <PunchButton
-                  label={isOnBreak ? "Break Out" : "Break In"}
-                  icon={isOnBreak ? "play" : "coffee"}
-                  variant="secondary"
-                  onPress={() => void actions.handleBreakToggle()}
-                />
-                <PunchButton label="Punch Out" icon="log-out" variant="danger" onPress={confirmPunchOut} />
-              </View>
-            </Animated.View>
-          ) : null}
-        </ScrollView>
-      </View>
+      <CreateSessionModal
+        visible={createVisible}
+        date={todayKey}
+        onCancel={() => setCreateVisible(false)}
+        onSave={(payload) => {
+          setCreateVisible(false);
+          void actions.handleCreateManualSession({
+            date: todayKey,
+            punchIn: payload.punchIn,
+            punchOut: payload.punchOut,
+            breaks: payload.breaks,
+          });
+        }}
+      />
+
+      <SessionEditModal
+        visible={Boolean(editingSession)}
+        date={editingSession?.date ?? todayKey}
+        session={editingSession}
+        onCancel={() => setEditingSession(null)}
+        onSave={(payload) => {
+          if (!editingSession) {
+            return;
+          }
+          const targetId = editingSession.id;
+          setEditingSession(null);
+          void actions.handleUpdateSession({
+            sessionId: targetId,
+            punchIn: payload.punchIn,
+            punchOut: payload.punchOut,
+            breaks: payload.breaks,
+          });
+        }}
+        onDelete={
+          editingSession ? () => handleConfirmDeleteSession(editingSession.id) : undefined
+        }
+        onSetPrimary={
+          editingSession && todaySessions.length > 1 && editingSession.is_primary !== 1
+            ? () => {
+                const targetId = editingSession.id;
+                const targetDate = editingSession.date;
+                setEditingSession(null);
+                void actions.handleSetPrimarySession(targetDate, targetId);
+              }
+            : undefined
+        }
+      />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  screenWrapper: {
-    padding: 0,
-    gap: 0,
-  },
-  viewport: {
-    flex: 1,
-  },
-  screenContent: {
-    flexGrow: 1,
-    padding: 16,
-    gap: 14,
-    paddingBottom: 32,
-  },
-  heroGroup: {
-    gap: 16,
-  },
-  activeSection: {
-    gap: 14,
-  },
-  heroCenter: {
-    alignItems: "center",
-    gap: 4,
-    paddingVertical: 4,
-  },
-  card: {
-    borderWidth: 1,
-    padding: 16,
-    gap: 12,
-  },
-  cardHeader: {
+  statusLine: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
+    flexWrap: "wrap",
   },
-  timerRow: {
+  heroCard: {
+    borderWidth: 1,
+  },
+  heroHeaderRow: {
     flexDirection: "row",
     alignItems: "baseline",
     justifyContent: "space-between",
-    gap: 12,
   },
-  metaGrid: {
+  heroAmountRow: {
     flexDirection: "row",
-    gap: 12,
-    paddingTop: 10,
-    borderTopWidth: 1,
+    alignItems: "baseline",
   },
-  metaCell: {
-    flex: 1,
-    gap: 2,
-  },
-  requiredOutWrap: {
-    gap: 8,
-  },
-  inlineToggle: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    alignSelf: "flex-start",
-    paddingVertical: 2,
-  },
-  requiredOutReveal: {
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  breakTitleWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  progressTrack: {
-    height: 10,
-    borderRadius: 999,
-    overflow: "hidden",
-    flexDirection: "row",
-    gap: 2,
-  },
-  progressSegment: {
-    height: "100%",
-  },
-  legendRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    gap: 8,
-  },
-  legendItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  legendDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 999,
-  },
-  exceededBanner: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    alignItems: "center",
-  },
-  breakListWrap: {
-    paddingTop: 10,
-    borderTopWidth: 1,
-    gap: 6,
-  },
-  breakRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: 2,
-  },
-  actions: {
-    flexDirection: "row",
-    gap: 10,
-  },
-  singleActionWrap: {
-    flexDirection: "row",
-    maxWidth: 260,
+  hairline: {
+    height: 1,
     width: "100%",
-    alignSelf: "center",
+  },
+  clockBaselineRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+  },
+  metaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+  },
+  estOutButton: {
+    justifyContent: "center",
+    alignItems: "flex-end",
+  },
+  chartWrap: {
+    position: "relative",
+  },
+  targetDash: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    borderTopWidth: 1,
+    borderStyle: "dashed",
+    zIndex: 0,
+  },
+  weekGrid: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+  },
+  weekCol: {
+    flex: 1,
+    alignItems: "center",
+  },
+  barSlot: {
+    alignItems: "center",
+    justifyContent: "flex-end",
+    overflow: "hidden",
+  },
+  barFill: {
+    width: "100%",
+  },
+  sheetList: {
+    borderWidth: 1,
+    overflow: "hidden",
+  },
+  skeletonPill: {
+    width: 120,
+    height: 24,
+  },
+  skeletonHero: {
+    height: 196,
+    borderWidth: 1,
+  },
+  skeletonButton: {
+    height: 52,
   },
 });

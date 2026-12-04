@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
-import { PunchButton } from "@/components/PunchButton";
 import { BottomSheet } from "@/components/BottomSheet";
-import { useAppContext } from "@/context/AppContext";
+import { Button } from "@/components/Button";
 import { useThemeTokens } from "@/theme";
 import { buildMonthKey, formatDateLabel, formatMonthYearLabel, getTodayDateKey } from "@/utils/formatters";
 
@@ -23,12 +22,11 @@ export function MonthJumpModal({
   onConfirm: (payload: { monthKey: string; date?: string }) => void;
   onToday: () => void;
 }) {
-  const { state } = useAppContext();
-  const tokens = useThemeTokens(state.settings.darkMode);
-  const darkMode = state.settings.darkMode;
+  const tokens = useThemeTokens();
   const [month, setMonth] = useState("");
   const [year, setYear] = useState("");
   const [day, setDay] = useState("");
+  const [errorText, setErrorText] = useState<string | null>(null);
 
   useEffect(() => {
     if (!visible) {
@@ -39,21 +37,25 @@ export function MonthJumpModal({
     setMonth(String(Number(currentMonth)));
     setYear(currentYear);
     setDay(String(Number(currentDay ?? "1")));
+    setErrorText(null);
   }, [monthKey, selectedDate, visible]);
 
   const handleConfirm = () => {
     const numericMonth = Number(month);
     const numericYear = Number(year);
     if (!Number.isFinite(numericMonth) || numericMonth < 1 || numericMonth > 12) {
+      setErrorText("Enter a month between 1 and 12.");
       return;
     }
     if (!Number.isFinite(numericYear) || numericYear < 2000 || numericYear > 2100) {
+      setErrorText("Enter a year between 2000 and 2100.");
       return;
     }
     if (mode === "date") {
       const numericDay = Number(day);
       const maxDay = new Date(numericYear, numericMonth, 0).getDate();
       if (!Number.isFinite(numericDay) || numericDay < 1 || numericDay > maxDay) {
+        setErrorText(`Enter a day between 1 and ${maxDay}.`);
         return;
       }
       const nextMonthKey = buildMonthKey(numericYear, numericMonth);
@@ -71,71 +73,91 @@ export function MonthJumpModal({
 
   const inputStyle = [
     styles.input,
-    tokens.typography.monoMd,
+    tokens.typography.heading,
+    tokens.tabularNums,
     {
-      color: tokens.colors.onSurface,
-      backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
-      borderColor: tokens.colors.outlineVariant,
-      borderRadius: tokens.radius.input,
+      minHeight: tokens.sizes.touchMin,
+      color: tokens.colors.ink,
+      backgroundColor: tokens.colors.surfaceAlt,
+      borderRadius: tokens.radius.control,
+      paddingHorizontal: tokens.spacing.md,
     },
   ];
 
   return (
     <BottomSheet visible={visible} onClose={onClose}>
-      <View style={styles.container}>
+      <View style={{ gap: tokens.spacing.md }}>
         <View style={styles.header}>
-          <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>
-            {mode === "date" ? "Jump To Date" : "Jump To Month"}
+          <Text style={[tokens.typography.heading, { color: tokens.colors.ink }]}>
+            {mode === "date" ? "Jump to date" : "Jump to month"}
           </Text>
-          <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
+          <Text style={[tokens.typography.secondary, { color: tokens.colors.inkMuted }]}>
             Current: {currentLabel}
           </Text>
         </View>
 
-        <View style={styles.row}>
+        <View style={[styles.row, { gap: tokens.spacing.sm }]}>
           {mode === "date" ? (
-            <View style={styles.field}>
-              <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Day</Text>
+            <View style={[styles.field, { gap: tokens.spacing.xs }]}>
+              <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>Day</Text>
               <TextInput
+                accessibilityLabel="Day"
                 value={day}
-                onChangeText={setDay}
+                onChangeText={(text) => {
+                  setDay(text);
+                  setErrorText(null);
+                }}
                 keyboardType="number-pad"
                 placeholder="15"
-                placeholderTextColor={tokens.colors.outline}
-                selectionColor={tokens.colors.primary}
+                placeholderTextColor={tokens.colors.inkMuted}
+                selectionColor={tokens.colors.brand}
                 style={inputStyle}
               />
             </View>
           ) : null}
-          <View style={styles.field}>
-            <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Month</Text>
+          <View style={[styles.field, { gap: tokens.spacing.xs }]}>
+            <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>Month</Text>
             <TextInput
+              accessibilityLabel="Month"
               value={month}
-              onChangeText={setMonth}
+              onChangeText={(text) => {
+                setMonth(text);
+                setErrorText(null);
+              }}
               keyboardType="number-pad"
-              placeholder="4"
-              placeholderTextColor={tokens.colors.outline}
-              selectionColor={tokens.colors.primary}
+              placeholder="12"
+              placeholderTextColor={tokens.colors.inkMuted}
+              selectionColor={tokens.colors.brand}
               style={inputStyle}
             />
           </View>
-          <View style={styles.field}>
-            <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Year</Text>
+          <View style={[styles.field, { gap: tokens.spacing.xs }]}>
+            <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>Year</Text>
             <TextInput
+              accessibilityLabel="Year"
               value={year}
-              onChangeText={setYear}
+              onChangeText={(text) => {
+                setYear(text);
+                setErrorText(null);
+              }}
               keyboardType="number-pad"
               placeholder="2026"
-              placeholderTextColor={tokens.colors.outline}
-              selectionColor={tokens.colors.primary}
+              placeholderTextColor={tokens.colors.inkMuted}
+              selectionColor={tokens.colors.brand}
               style={inputStyle}
             />
           </View>
         </View>
 
-        <View style={styles.actions}>
-          <PunchButton label="Today" variant="secondary" icon="clock" onPress={onToday} />
-          <PunchButton label="Go" icon="arrow-right" onPress={handleConfirm} />
+        {errorText ? (
+          <Text style={[tokens.typography.secondary, { color: tokens.colors.danger }]}>
+            {errorText}
+          </Text>
+        ) : null}
+
+        <View style={[styles.actions, { gap: tokens.spacing.sm }]}>
+          <Button label="Today" variant="secondary" icon="clock-outline" flex onPress={onToday} />
+          <Button label="Jump" variant="primary" icon="arrow-right" flex onPress={handleConfirm} />
         </View>
       </View>
     </BottomSheet>
@@ -143,27 +165,19 @@ export function MonthJumpModal({
 }
 
 const styles = StyleSheet.create({
-  container: {
-    gap: 14,
-  },
   header: {
-    gap: 4,
+    gap: 2,
   },
   row: {
     flexDirection: "row",
-    gap: 10,
   },
   field: {
     flex: 1,
-    gap: 6,
   },
   input: {
-    minHeight: 46,
-    borderWidth: 1,
-    paddingHorizontal: 12,
+    textAlign: "center",
   },
   actions: {
     flexDirection: "row",
-    gap: 8,
   },
 });

@@ -1,62 +1,40 @@
-import { Feather } from "@expo/vector-icons";
-import { useEffect, useState } from "react";
-import { Alert, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { Alert, PixelRatio, Platform, ScrollView, StyleSheet, Switch, Text, View, useWindowDimensions } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
-import { PunchButton } from "@/components/PunchButton";
+import { BottomSheet } from "@/components/BottomSheet";
+import { Button } from "@/components/Button";
+import { ListRow } from "@/components/ListRow";
+import { NumberStepper } from "@/components/NumberStepper";
 import { Screen } from "@/components/Screen";
+import { Section } from "@/components/Section";
+import { SegmentedControl } from "@/components/SegmentedControl";
+import { TimeField } from "@/components/TimeField";
+import { ThemeMode, useAppContext } from "@/context/AppContext";
 import { exportAppData, importAppData } from "@/db/appData";
 import { useSettings } from "@/hooks/useSettings";
 import { DataTransferModal } from "@/modals/DataTransferModal";
-import { useThemeTokens } from "@/theme";
-import { useAppContext } from "@/context/AppContext";
+import { useScreenHorizontalPadding, useThemeTokens } from "@/theme";
+import { Settings } from "@/types";
 import { formatLeaveAmount } from "@/utils/leaveUtils";
 
-function FieldRow({
-  label,
-  error,
-  children,
-}: {
-  label: string;
-  error?: string;
-  children: React.ReactNode;
-}) {
-  const { state } = useAppContext();
-  const tokens = useThemeTokens(state.settings.darkMode);
+type ThemeLabel = "System" | "Light" | "Dark";
 
-  return (
-    <View style={styles.fieldRow}>
-      <View style={styles.fieldTop}>
-        <Text style={[tokens.typography.body, { color: tokens.colors.onSurface, flex: 1 }]}>{label}</Text>
-        {children}
-      </View>
-      {error ? <Text style={[styles.errorText, { color: tokens.colors.danger }]}>{error}</Text> : null}
-    </View>
-  );
-}
+const THEME_MODE_TO_LABEL: Record<ThemeMode, ThemeLabel> = {
+  system: "System",
+  light: "Light",
+  dark: "Dark",
+};
+
+const LABEL_TO_THEME_MODE: Record<ThemeLabel, ThemeMode> = {
+  System: "system",
+  Light: "light",
+  Dark: "dark",
+};
 
 function isValidTime(value: string) {
   return /^([01]\d|2[0-3]):([0-5]\d)$/.test(value);
-}
-
-function normalizeFlexibleTime(value: string) {
-  const trimmed = value.trim();
-  const match = trimmed.match(/^(\d{1,2}):(\d{2})$/);
-  if (!match) {
-    return trimmed;
-  }
-  const [, hourString, minuteString] = match;
-  const hours = Number(hourString);
-  const minutes = Number(minuteString);
-  if (!Number.isFinite(hours) || !Number.isFinite(minutes) || hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
-    return trimmed;
-  }
-  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
-}
-
-function isAcceptedTime(value: string) {
-  return isValidTime(normalizeFlexibleTime(value));
 }
 
 function toTimeMinutes(value: string) {
@@ -64,13 +42,157 @@ function toTimeMinutes(value: string) {
   return hours * 60 + minutes;
 }
 
+function escapeCsvCell(value: string | number | boolean | null | undefined): string {
+  const str = String(value ?? "");
+  if (/[",\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function buildCsvFromAppData(rawJson: string): string {
+  const parsed = JSON.parse(rawJson) as {
+    sessions?: Array<{
+      date: string;
+      punchIn: string | null;
+      punchOut: string | null;
+      isManual: boolean;
+      isAutoOut: boolean;
+      isPrimary: boolean;
+      breaks: Array<{ breakIn: string; breakOut: string | null }>;
+    }>;
+    paidLeaveDates?: Array<{ date: string; leaveType: string }>;
+    dayNotes?: Array<{ date: string; note: string }>;
+  };
+
+  const rows: string[] = [
+    ["Record type", "Date", "Start", "End", "Primary", "Manual", "Auto out", "Breaks", "Leave type", "Note"]
+      .map(escapeCsvCell)
+      .join(","),
+  ];
+
+  for (const session of parsed.sessions ?? []) {
+    const breaksText = session.breaks
+      .map((b) => `${b.breakIn.slice(11, 16)}-${b.breakOut ? b.breakOut.slice(11, 16) : "Live"}`)
+      .join("; ");
+    rows.push(
+      [
+        "session",
+        session.date,
+        session.punchIn ? session.punchIn.slice(11, 16) : "",
+        session.punchOut ? session.punchOut.slice(11, 16) : "",
+        session.isPrimary,
+        session.isManual,
+        session.isAutoOut,
+        breaksText,
+        "",
+        "",
+      ]
+        .map(escapeCsvCell)
+        .join(","),
+    );
+  }
+
+  for (const leave of parsed.paidLeaveDates ?? []) {
+    rows.push(["leave", leave.date, "", "", "", "", "", "", leave.leaveType, ""].map(escapeCsvCell).join(","));
+  }
+
+  for (const note of parsed.dayNotes ?? []) {
+    rows.push(["note", note.date, "", "", "", "", "", "", "", note.note].map(escapeCsvCell).join(","));
+  }
+
+  return rows.join("\n");
+}
+
+function SettingsFieldRow({
+  label,
+  error,
+  showDivider = true,
+  children,
+}: {
+  label: string;
+  error?: string;
+  showDivider?: boolean;
+  children: React.ReactNode;
+}) {
+  const tokens = useThemeTokens();
+
+  return (
+    <View>
+      <View
+        style={[
+          styles.fieldRow,
+          {
+            minHeight: 56,
+            paddingHorizontal: tokens.spacing.lg,
+            paddingVertical: tokens.spacing.sm,
+            gap: tokens.spacing.xs,
+          },
+        ]}
+      >
+        <View style={[styles.fieldTop, { gap: tokens.spacing.sm }]}>
+          <Text
+            numberOfLines={1}
+            ellipsizeMode="tail"
+            style={[tokens.typography.bodyMedium, styles.fieldLabel, { color: tokens.colors.ink }]}
+          >
+            {label}
+          </Text>
+          {children}
+        </View>
+        {error ? (
+          <Text style={[tokens.typography.secondary, { color: tokens.colors.danger }]}>{error}</Text>
+        ) : null}
+      </View>
+      {showDivider ? (
+        <View style={[styles.divider, { backgroundColor: tokens.colors.line, marginLeft: tokens.spacing.lg }]} />
+      ) : null}
+    </View>
+  );
+}
+
+const POLICY_KEYS: Array<keyof Omit<Settings, "darkMode">> = [
+  "workStartTime",
+  "workEndTime",
+  "requiredWorkHours",
+  "breakAllowanceMinutes",
+  "breakWarningThresholdMinutes",
+  "annualCasualLeaveCount",
+  "annualSickLeaveCount",
+  "casualLeaveCarryOver",
+  "sickLeaveCarryOver",
+];
+
 export function SettingsScreen() {
-  const { settings, saveSettings, updateSetting } = useSettings();
-  const { state, pushToast, refreshAll } = useAppContext();
-  const tokens = useThemeTokens(state.settings.darkMode);
-  const darkMode = state.settings.darkMode;
+  const { settings, saveSettings } = useSettings();
+  const { state, setThemeMode, pushToast, refreshAll } = useAppContext();
+  const tokens = useThemeTokens();
+  const horizontalPadding = useScreenHorizontalPadding();
+  const { width } = useWindowDimensions();
+  const fontScale = PixelRatio.getFontScale();
+  const isStackedTheme = width < tokens.sizes.narrowBreakpoint || fontScale > 1.25;
+  const isNarrow320 = width < 350 || fontScale > 1.2;
+  const isMedium360 = width < 395;
+
+  const scheduleLabels = {
+    requiredHours: isNarrow320 ? "Daily hours" : "Required hours",
+    breakAllowance: isNarrow320
+      ? "Break (min)"
+      : isMedium360
+        ? "Break limit (min)"
+        : "Break allowance (min)",
+    breakWarning: isNarrow320
+      ? "Warn (min)"
+      : isMedium360
+        ? "Warning (min)"
+        : "Break warning (min)",
+    casualLeave: isNarrow320 ? "Casual days" : isMedium360 ? "Casual leave" : "Casual leave (days)",
+    sickLeave: isNarrow320 ? "Sick days" : isMedium360 ? "Sick leave" : "Sick leave (days)",
+  };
+
   const [infoTapCount, setInfoTapCount] = useState(0);
   const [dataTransferVisible, setDataTransferVisible] = useState(false);
+  const [privacyVisible, setPrivacyVisible] = useState(false);
   const [draft, setDraft] = useState(settings);
   const [rawValues, setRawValues] = useState({
     requiredWorkHours: String(settings.requiredWorkHours),
@@ -91,56 +213,77 @@ export function SettingsScreen() {
     });
   }, [settings]);
 
-  const isDirty = JSON.stringify(draft) !== JSON.stringify(settings);
+  const dirtyCount = useMemo(
+    () => POLICY_KEYS.filter((key) => draft[key] !== settings[key]).length,
+    [draft, settings],
+  );
+  const isDirty = dirtyCount > 0;
+
   const errors: Record<string, string> = {};
-  if (!draft.workStartTime.trim()) {
-    errors.workStartTime = "Work start time is required.";
-  } else if (!isAcceptedTime(draft.workStartTime.trim())) {
-    errors.workStartTime = "Use time like 09:00.";
+  if (!isValidTime(draft.workStartTime)) {
+    errors.workStartTime = "Select a valid start time.";
   }
-  if (!draft.workEndTime.trim()) {
-    errors.workEndTime = "Work end time is required.";
-  } else if (!isAcceptedTime(draft.workEndTime.trim())) {
-    errors.workEndTime = "Use time like 18:00.";
+  if (!isValidTime(draft.workEndTime)) {
+    errors.workEndTime = "Select a valid end time.";
+  } else if (
+    isValidTime(draft.workStartTime) &&
+    toTimeMinutes(draft.workEndTime) <= toTimeMinutes(draft.workStartTime)
+  ) {
+    errors.workEndTime = "End time must be later than start time.";
   }
-  if (!rawValues.requiredWorkHours.trim()) {
-    errors.requiredWorkHours = "Required work hours are needed.";
-  } else if (!(draft.requiredWorkHours > 0)) {
-    errors.requiredWorkHours = "Must be greater than 0.";
+  if (!rawValues.requiredWorkHours.trim() || !(draft.requiredWorkHours > 0)) {
+    errors.requiredWorkHours = "Must be greater than 0 hours.";
   }
-  if (!rawValues.breakAllowanceMinutes.trim()) {
-    errors.breakAllowanceMinutes = "Break allowance is required.";
-  } else if (draft.breakAllowanceMinutes < 0) {
+  if (!rawValues.breakAllowanceMinutes.trim() || draft.breakAllowanceMinutes < 0) {
     errors.breakAllowanceMinutes = "Cannot be negative.";
   }
-  if (!rawValues.breakWarningThresholdMinutes.trim()) {
-    errors.breakWarningThresholdMinutes = "Warning threshold is required.";
-  } else if (draft.breakWarningThresholdMinutes < 0) {
+  if (!rawValues.breakWarningThresholdMinutes.trim() || draft.breakWarningThresholdMinutes < 0) {
     errors.breakWarningThresholdMinutes = "Cannot be negative.";
   } else if (draft.breakWarningThresholdMinutes > draft.breakAllowanceMinutes) {
     errors.breakWarningThresholdMinutes = "Cannot exceed break allowance.";
   }
-  if (!rawValues.annualCasualLeaveCount.trim()) {
-    errors.annualCasualLeaveCount = "Annual casual leave count is required.";
-  } else if (draft.annualCasualLeaveCount < 0) {
+  if (!rawValues.annualCasualLeaveCount.trim() || draft.annualCasualLeaveCount < 0) {
     errors.annualCasualLeaveCount = "Cannot be negative.";
   }
-  if (!rawValues.annualSickLeaveCount.trim()) {
-    errors.annualSickLeaveCount = "Annual sick leave count is required.";
-  } else if (draft.annualSickLeaveCount < 0) {
+  if (!rawValues.annualSickLeaveCount.trim() || draft.annualSickLeaveCount < 0) {
     errors.annualSickLeaveCount = "Cannot be negative.";
   }
-  const normalizedStart = normalizeFlexibleTime(draft.workStartTime.trim());
-  const normalizedEnd = normalizeFlexibleTime(draft.workEndTime.trim());
-  if (isValidTime(normalizedStart) && isValidTime(normalizedEnd) && toTimeMinutes(normalizedEnd) <= toTimeMinutes(normalizedStart)) {
-    errors.workEndTime = "End time must be later than start time.";
-  }
+
   const hasErrors = Object.keys(errors).length > 0;
   const casualUsed = state.reportSummary?.casualLeaveUsed ?? 0;
   const sickUsed = state.reportSummary?.sickLeaveUsed ?? 0;
   const hasLeaveConflict = draft.annualCasualLeaveCount < casualUsed || draft.annualSickLeaveCount < sickUsed;
 
-  const handleInfoIconTap = () => {
+  const handleSave = () => {
+    if (hasErrors) {
+      pushToast("warning", "Fix the highlighted fields before saving.");
+      return;
+    }
+    void saveSettings({
+      workStartTime: draft.workStartTime,
+      workEndTime: draft.workEndTime,
+      requiredWorkHours: draft.requiredWorkHours,
+      breakAllowanceMinutes: draft.breakAllowanceMinutes,
+      breakWarningThresholdMinutes: draft.breakWarningThresholdMinutes,
+      annualCasualLeaveCount: draft.annualCasualLeaveCount,
+      annualSickLeaveCount: draft.annualSickLeaveCount,
+      casualLeaveCarryOver: draft.casualLeaveCarryOver,
+      sickLeaveCarryOver: draft.sickLeaveCarryOver,
+    });
+  };
+
+  const handleDiscard = () => {
+    setDraft(settings);
+    setRawValues({
+      requiredWorkHours: String(settings.requiredWorkHours),
+      breakAllowanceMinutes: String(settings.breakAllowanceMinutes),
+      breakWarningThresholdMinutes: String(settings.breakWarningThresholdMinutes),
+      annualCasualLeaveCount: String(settings.annualCasualLeaveCount),
+      annualSickLeaveCount: String(settings.annualSickLeaveCount),
+    });
+  };
+
+  const handleVersionTap = () => {
     const nextCount = infoTapCount + 1;
     if (nextCount >= 5) {
       setInfoTapCount(0);
@@ -150,21 +293,65 @@ export function SettingsScreen() {
     setInfoTapCount(nextCount);
   };
 
-  const handleGenerateExport = async () => {
+  const triggerWebDownload = (filename: string, content: string, mimeType: string) => {
+    if (typeof document === "undefined") {
+      return;
+    }
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportCsv = async () => {
+    try {
+      const rawJson = await exportAppData();
+      const csv = buildCsvFromAppData(rawJson);
+      if (Platform.OS === "web") {
+        triggerWebDownload("lock-in-export.csv", csv, "text/csv;charset=utf-8");
+        pushToast("success", "CSV export downloaded.");
+        return;
+      }
+      const fileUri = `${FileSystem.documentDirectory ?? FileSystem.cacheDirectory}lock-in-export.csv`;
+      await FileSystem.writeAsStringAsync(fileUri, csv);
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(fileUri, {
+          mimeType: "text/csv",
+          dialogTitle: "Export Lock-In data (CSV)",
+          UTI: "public.comma-separated-values-text",
+        });
+      }
+      pushToast("success", "CSV export ready.");
+    } catch (error) {
+      pushToast("error", error instanceof Error ? error.message : "Could not export CSV.");
+    }
+  };
+
+  const handleExportJson = async () => {
     try {
       const exportValue = await exportAppData();
+      if (Platform.OS === "web") {
+        triggerWebDownload("lock-in-backup.json", exportValue, "application/json");
+        pushToast("success", "JSON backup downloaded.");
+        return;
+      }
       const fileUri = `${FileSystem.documentDirectory ?? FileSystem.cacheDirectory}lock-in-backup.json`;
       await FileSystem.writeAsStringAsync(fileUri, exportValue);
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(fileUri, {
           mimeType: "application/json",
-          dialogTitle: "Export Lock-In data",
+          dialogTitle: "Export Lock-In backup",
           UTI: "public.json",
         });
       }
-      pushToast("success", "JSON export created.");
+      pushToast("success", "JSON backup created.");
     } catch (error) {
-      pushToast("error", error instanceof Error ? error.message : "Could not export app data.");
+      pushToast("error", error instanceof Error ? error.message : "Could not export backup.");
     }
   };
 
@@ -183,22 +370,30 @@ export function SettingsScreen() {
       const raw = await FileSystem.readAsStringAsync(picked.assets[0].uri);
       await importAppData(raw, mode);
       await refreshAll();
-      pushToast("success", mode === "replace" ? "JSON backup restored." : "JSON backup merged.");
+      pushToast("success", mode === "replace" ? "Backup restored." : "Backup merged.");
       setDataTransferVisible(false);
     } catch (error) {
       pushToast("error", error instanceof Error ? error.message : "Could not import JSON file.");
     }
   };
 
-  const handleImportJson = () => {
+  const handleImportJson = (forcedMode?: "merge" | "replace") => {
+    if (forcedMode) {
+      if (forcedMode === "replace" && Platform.OS === "web" && typeof window !== "undefined") {
+        if (!window.confirm("Replace all existing app data with this backup? This cannot be undone.")) {
+          return;
+        }
+      }
+      void importFromJsonFile(forcedMode);
+      return;
+    }
     if (Platform.OS === "web" && typeof window !== "undefined") {
-      const replace = window.confirm("Replace all existing data with this backup? Click Cancel to merge instead.");
-      void importFromJsonFile(replace ? "replace" : "merge");
+      void importFromJsonFile("merge");
       return;
     }
     Alert.alert(
-      "Import JSON backup",
-      "Do you want to merge the file into the current app data, or replace the current app data with the file?",
+      "Import backup",
+      "Merge this backup into your current records, or replace all data?",
       [
         { text: "Cancel", style: "cancel" },
         { text: "Merge", onPress: () => void importFromJsonFile("merge") },
@@ -207,254 +402,293 @@ export function SettingsScreen() {
     );
   };
 
-  const cardBg = darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest;
-  const inputBg = darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow;
-  const switchTrack = { false: tokens.colors.surfaceHigh, true: tokens.colors.primary };
-
-  const compactInputStyle = (hasError?: string) => [
-    styles.compactInput,
-    tokens.typography.monoMd,
-    {
-      backgroundColor: inputBg,
-      color: tokens.colors.onSurface,
-      borderColor: hasError ? tokens.colors.danger : tokens.colors.outlineVariant,
-      borderRadius: tokens.radius.sm,
-    },
-  ];
+  const switchTrack = { false: tokens.colors.lineStrong, true: tokens.colors.brand };
+  const switchThumb = tokens.colors.surface;
 
   return (
-    <Screen title="Settings" contentStyle={styles.screenContent}>
-      <View style={styles.section}>
-        <Text style={[tokens.typography.badge, styles.sectionLabel, { color: tokens.colors.outline }]}>
-          Work Schedule
-        </Text>
-        <View
-          style={[
-            styles.groupedCard,
-            {
-              backgroundColor: cardBg,
-              borderColor: tokens.colors.outlineVariant,
-              borderRadius: tokens.radius.card,
-            },
-          ]}
-        >
-          <FieldRow label="Work Start" error={errors.workStartTime}>
-            <TextInput
+    <Screen title="Settings" scroll={false}>
+      <ScrollView
+        contentContainerStyle={{
+          paddingHorizontal: horizontalPadding,
+          paddingTop: tokens.spacing.lg,
+          paddingBottom: isDirty ? tokens.spacing["3xl"] * 2 : tokens.spacing.xl,
+          gap: tokens.spacing.sectionGap,
+        }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <Section eyebrow="Work schedule" card>
+          <SettingsFieldRow label="Work start" error={errors.workStartTime}>
+            <TimeField
+              label="Work start"
+              variant="inline"
+              valueFormat="24h"
               value={draft.workStartTime}
-              onChangeText={(value) => setDraft((current) => ({ ...current, workStartTime: value }))}
-              onEndEditing={() => setDraft((current) => ({ ...current, workStartTime: normalizeFlexibleTime(current.workStartTime) }))}
-              placeholder="09:00"
-              placeholderTextColor={tokens.colors.outline}
-              selectionColor={tokens.colors.primary}
-              style={compactInputStyle(errors.workStartTime)}
+              onChange={(next) => setDraft((current) => ({ ...current, workStartTime: next }))}
             />
-          </FieldRow>
-          <View style={[styles.divider, { backgroundColor: tokens.colors.outlineVariant }]} />
-          <FieldRow label="Work End" error={errors.workEndTime}>
-            <TextInput
+          </SettingsFieldRow>
+
+          <SettingsFieldRow label="Work end" error={errors.workEndTime}>
+            <TimeField
+              label="Work end"
+              variant="inline"
+              valueFormat="24h"
               value={draft.workEndTime}
-              onChangeText={(value) => setDraft((current) => ({ ...current, workEndTime: value }))}
-              onEndEditing={() => setDraft((current) => ({ ...current, workEndTime: normalizeFlexibleTime(current.workEndTime) }))}
-              placeholder="18:00"
-              placeholderTextColor={tokens.colors.outline}
-              selectionColor={tokens.colors.primary}
-              style={compactInputStyle(errors.workEndTime)}
+              onChange={(next) => setDraft((current) => ({ ...current, workEndTime: next }))}
             />
-          </FieldRow>
-          <View style={[styles.divider, { backgroundColor: tokens.colors.outlineVariant }]} />
-          <FieldRow label="Required Hours" error={errors.requiredWorkHours}>
-            <TextInput
-              value={rawValues.requiredWorkHours}
-              keyboardType="decimal-pad"
+          </SettingsFieldRow>
+
+          <SettingsFieldRow label={scheduleLabels.requiredHours} error={errors.requiredWorkHours}>
+            <NumberStepper
+              label="Required hours"
+              decimal
+              step={0.5}
+              min={0.5}
+              max={24}
+              numericValue={draft.requiredWorkHours}
+              valueText={rawValues.requiredWorkHours}
+              hasError={Boolean(errors.requiredWorkHours)}
               onChangeText={(value) => {
                 setRawValues((current) => ({ ...current, requiredWorkHours: value }));
                 setDraft((current) => ({ ...current, requiredWorkHours: Number(value) || 0 }));
               }}
-              selectionColor={tokens.colors.primary}
-              style={compactInputStyle(errors.requiredWorkHours)}
+              onStep={(next) => {
+                setRawValues((current) => ({ ...current, requiredWorkHours: String(next) }));
+                setDraft((current) => ({ ...current, requiredWorkHours: next }));
+              }}
             />
-          </FieldRow>
-          <View style={[styles.divider, { backgroundColor: tokens.colors.outlineVariant }]} />
-          <FieldRow label="Break Allowance (min)" error={errors.breakAllowanceMinutes}>
-            <TextInput
-              value={rawValues.breakAllowanceMinutes}
-              keyboardType="number-pad"
+          </SettingsFieldRow>
+
+          <SettingsFieldRow
+            label={scheduleLabels.breakAllowance}
+            error={errors.breakAllowanceMinutes}
+          >
+            <NumberStepper
+              label="Break allowance minutes"
+              step={5}
+              min={0}
+              max={480}
+              numericValue={draft.breakAllowanceMinutes}
+              valueText={rawValues.breakAllowanceMinutes}
+              hasError={Boolean(errors.breakAllowanceMinutes)}
               onChangeText={(value) => {
                 setRawValues((current) => ({ ...current, breakAllowanceMinutes: value }));
                 setDraft((current) => ({ ...current, breakAllowanceMinutes: Number(value) || 0 }));
               }}
-              selectionColor={tokens.colors.primary}
-              style={compactInputStyle(errors.breakAllowanceMinutes)}
+              onStep={(next) => {
+                setRawValues((current) => ({ ...current, breakAllowanceMinutes: String(next) }));
+                setDraft((current) => ({ ...current, breakAllowanceMinutes: next }));
+              }}
             />
-          </FieldRow>
-          <View style={[styles.divider, { backgroundColor: tokens.colors.outlineVariant }]} />
-          <FieldRow label="Break Warning (min)" error={errors.breakWarningThresholdMinutes}>
-            <TextInput
-              value={rawValues.breakWarningThresholdMinutes}
-              keyboardType="number-pad"
+          </SettingsFieldRow>
+
+          <SettingsFieldRow
+            label={scheduleLabels.breakWarning}
+            error={errors.breakWarningThresholdMinutes}
+            showDivider={false}
+          >
+            <NumberStepper
+              label="Break warning minutes"
+              step={1}
+              min={0}
+              max={draft.breakAllowanceMinutes}
+              numericValue={draft.breakWarningThresholdMinutes}
+              valueText={rawValues.breakWarningThresholdMinutes}
+              hasError={Boolean(errors.breakWarningThresholdMinutes)}
               onChangeText={(value) => {
                 setRawValues((current) => ({ ...current, breakWarningThresholdMinutes: value }));
                 setDraft((current) => ({ ...current, breakWarningThresholdMinutes: Number(value) || 0 }));
               }}
-              selectionColor={tokens.colors.primary}
-              style={compactInputStyle(errors.breakWarningThresholdMinutes)}
-            />
-          </FieldRow>
-        </View>
-      </View>
-
-      <View style={styles.section}>
-        <Text style={[tokens.typography.badge, styles.sectionLabel, { color: tokens.colors.outline }]}>
-          Leave Policy
-        </Text>
-        <View
-          style={[
-            styles.groupedCard,
-            {
-              backgroundColor: cardBg,
-              borderColor: tokens.colors.outlineVariant,
-              borderRadius: tokens.radius.card,
-            },
-          ]}
-        >
-          <FieldRow label="Annual Casual Leaves" error={errors.annualCasualLeaveCount}>
-            <TextInput
-              value={rawValues.annualCasualLeaveCount}
-              keyboardType="number-pad"
-              onChangeText={(value) => {
-                setRawValues((current) => ({ ...current, annualCasualLeaveCount: value }));
-                setDraft((current) => ({ ...current, annualCasualLeaveCount: Number(value) || 0 }));
+              onStep={(next) => {
+                setRawValues((current) => ({ ...current, breakWarningThresholdMinutes: String(next) }));
+                setDraft((current) => ({ ...current, breakWarningThresholdMinutes: next }));
               }}
-              selectionColor={tokens.colors.primary}
-              style={compactInputStyle(errors.annualCasualLeaveCount)}
             />
-          </FieldRow>
-          <View style={[styles.divider, { backgroundColor: tokens.colors.outlineVariant }]} />
-          <FieldRow label="Annual Sick Leaves" error={errors.annualSickLeaveCount}>
-            <TextInput
-              value={rawValues.annualSickLeaveCount}
-              keyboardType="number-pad"
-              onChangeText={(value) => {
-                setRawValues((current) => ({ ...current, annualSickLeaveCount: value }));
-                setDraft((current) => ({ ...current, annualSickLeaveCount: Number(value) || 0 }));
-              }}
-              selectionColor={tokens.colors.primary}
-              style={compactInputStyle(errors.annualSickLeaveCount)}
-            />
-          </FieldRow>
-          <View style={[styles.divider, { backgroundColor: tokens.colors.outlineVariant }]} />
-          <View style={styles.toggleRow}>
-            <Text style={[tokens.typography.body, { color: tokens.colors.onSurface }]}>Casual Carry Over</Text>
-            <Switch
-              value={draft.casualLeaveCarryOver}
-              trackColor={switchTrack}
-              thumbColor={draft.casualLeaveCarryOver ? tokens.colors.onPrimary : tokens.colors.outline}
-              onValueChange={(value) => setDraft((current) => ({ ...current, casualLeaveCarryOver: value }))}
-            />
-          </View>
-          <View style={[styles.divider, { backgroundColor: tokens.colors.outlineVariant }]} />
-          <View style={styles.toggleRow}>
-            <Text style={[tokens.typography.body, { color: tokens.colors.onSurface }]}>Sick Carry Over</Text>
-            <Switch
-              value={draft.sickLeaveCarryOver}
-              trackColor={switchTrack}
-              thumbColor={draft.sickLeaveCarryOver ? tokens.colors.onPrimary : tokens.colors.outline}
-              onValueChange={(value) => setDraft((current) => ({ ...current, sickLeaveCarryOver: value }))}
-            />
-          </View>
+          </SettingsFieldRow>
+        </Section>
+
+        <View style={{ gap: tokens.spacing.sm }}>
+          <Section eyebrow="Leave policy" card>
+            <SettingsFieldRow
+              label={scheduleLabels.casualLeave}
+              error={errors.annualCasualLeaveCount}
+            >
+              <NumberStepper
+                label="Annual casual leave"
+                step={1}
+                min={0}
+                max={365}
+                numericValue={draft.annualCasualLeaveCount}
+                valueText={rawValues.annualCasualLeaveCount}
+                hasError={Boolean(errors.annualCasualLeaveCount)}
+                onChangeText={(value) => {
+                  setRawValues((current) => ({ ...current, annualCasualLeaveCount: value }));
+                  setDraft((current) => ({ ...current, annualCasualLeaveCount: Number(value) || 0 }));
+                }}
+                onStep={(next) => {
+                  setRawValues((current) => ({ ...current, annualCasualLeaveCount: String(next) }));
+                  setDraft((current) => ({ ...current, annualCasualLeaveCount: next }));
+                }}
+              />
+            </SettingsFieldRow>
+
+            <SettingsFieldRow
+              label={scheduleLabels.sickLeave}
+              error={errors.annualSickLeaveCount}
+            >
+              <NumberStepper
+                label="Annual sick leave"
+                step={1}
+                min={0}
+                max={365}
+                numericValue={draft.annualSickLeaveCount}
+                valueText={rawValues.annualSickLeaveCount}
+                hasError={Boolean(errors.annualSickLeaveCount)}
+                onChangeText={(value) => {
+                  setRawValues((current) => ({ ...current, annualSickLeaveCount: value }));
+                  setDraft((current) => ({ ...current, annualSickLeaveCount: Number(value) || 0 }));
+                }}
+                onStep={(next) => {
+                  setRawValues((current) => ({ ...current, annualSickLeaveCount: String(next) }));
+                  setDraft((current) => ({ ...current, annualSickLeaveCount: next }));
+                }}
+              />
+            </SettingsFieldRow>
+
+            <SettingsFieldRow label="Casual carry-over">
+              <View style={styles.switchHitArea}>
+                <Switch
+                  accessibilityRole="switch"
+                  accessibilityLabel="Casual carry-over"
+                  accessibilityState={{ checked: draft.casualLeaveCarryOver }}
+                  value={draft.casualLeaveCarryOver}
+                  trackColor={switchTrack}
+                  thumbColor={switchThumb}
+                  onValueChange={(value) => setDraft((current) => ({ ...current, casualLeaveCarryOver: value }))}
+                />
+              </View>
+            </SettingsFieldRow>
+
+            <SettingsFieldRow label="Sick carry-over" showDivider={false}>
+              <View style={styles.switchHitArea}>
+                <Switch
+                  accessibilityRole="switch"
+                  accessibilityLabel="Sick carry-over"
+                  accessibilityState={{ checked: draft.sickLeaveCarryOver }}
+                  value={draft.sickLeaveCarryOver}
+                  trackColor={switchTrack}
+                  thumbColor={switchThumb}
+                  onValueChange={(value) => setDraft((current) => ({ ...current, sickLeaveCarryOver: value }))}
+                />
+              </View>
+            </SettingsFieldRow>
+          </Section>
+
+          {hasLeaveConflict ? (
+            <Text style={[tokens.typography.secondary, { color: tokens.colors.accentAmber }]}>
+              Annual leave allowance is below used leave ({formatLeaveAmount(casualUsed)} casual, {formatLeaveAmount(sickUsed)} sick).
+            </Text>
+          ) : null}
         </View>
-      </View>
 
-      {hasErrors ? (
-        <View
-          style={[
-            styles.validationCard,
-            {
-              backgroundColor: tokens.colors.errorContainer,
-              borderColor: tokens.colors.danger,
-              borderRadius: tokens.radius.card,
-            },
-          ]}
-        >
-          <Text style={[tokens.typography.badge, { color: tokens.colors.onErrorContainer, fontSize: 13 }]}>
-            Fix the highlighted fields before saving.
-          </Text>
-        </View>
-      ) : null}
-
-      {hasLeaveConflict ? (
-        <View
-          style={[
-            styles.validationCard,
-            {
-              backgroundColor: tokens.colors.warningContainer,
-              borderColor: tokens.colors.warning,
-              borderRadius: tokens.radius.card,
-            },
-          ]}
-        >
-          <Text style={[tokens.typography.badge, { color: tokens.colors.onWarningContainer, fontSize: 13 }]}>
-            Annual leave allowance is below used leaves ({formatLeaveAmount(casualUsed)} casual, {formatLeaveAmount(sickUsed)} sick).
-          </Text>
-        </View>
-      ) : null}
-
-      <PunchButton
-        label="Save Changes"
-        icon="save"
-        disabled={!isDirty || hasErrors}
-        onPress={() =>
-          void saveSettings({
-            ...draft,
-            workStartTime: normalizeFlexibleTime(draft.workStartTime),
-            workEndTime: normalizeFlexibleTime(draft.workEndTime),
-          })
-        }
-      />
-
-      <View style={styles.section}>
-        <Text style={[tokens.typography.badge, styles.sectionLabel, { color: tokens.colors.outline }]}>
-          Appearance
-        </Text>
-        <View
-          style={[
-            styles.groupedCard,
-            styles.toggleRow,
-            {
-              backgroundColor: cardBg,
-              borderColor: tokens.colors.outlineVariant,
-              borderRadius: tokens.radius.card,
-            },
-          ]}
-        >
-          <View style={styles.appearanceCopy}>
-            <Text style={[tokens.typography.body, { color: tokens.colors.onSurface }]}>Dark Mode</Text>
+        <Section eyebrow="Appearance" card>
+          <View
+            style={[
+              styles.themeRow,
+              isStackedTheme ? styles.themeRowStacked : null,
+              {
+                paddingHorizontal: tokens.spacing.lg,
+                paddingVertical: tokens.spacing.md,
+                gap: tokens.spacing.sm,
+              },
+            ]}
+          >
+            <Text numberOfLines={1} style={[tokens.typography.bodyMedium, { color: tokens.colors.ink }]}>
+              Theme
+            </Text>
+            <View style={isStackedTheme ? styles.themeControlFull : styles.themeControlInline}>
+              <SegmentedControl
+                compact
+                options={["System", "Light", "Dark"]}
+                value={THEME_MODE_TO_LABEL[state.themeMode]}
+                onChange={(label) => void setThemeMode(LABEL_TO_THEME_MODE[label])}
+              />
+            </View>
           </View>
-          <Switch
-            value={draft.darkMode}
-            trackColor={switchTrack}
-            thumbColor={draft.darkMode ? tokens.colors.onPrimary : tokens.colors.outline}
-            onValueChange={(value) => {
-              setDraft((current) => ({ ...current, darkMode: value }));
-              void updateSetting("darkMode", value);
-            }}
+        </Section>
+
+        <Section eyebrow="Data & about" card>
+          <ListRow
+            title="Storage"
+            subtitle="Stored on this device only"
+            showDivider
+            dividerInset={tokens.spacing.lg}
           />
-        </View>
-      </View>
+          <ListRow
+            title="Export data (CSV)"
+            leadingIcon="download-outline"
+            chevron
+            showDivider
+            dividerInset={tokens.spacing.lg}
+            onPress={() => void handleExportCsv()}
+          />
+          <ListRow
+            title="Privacy"
+            leadingIcon="information-outline"
+            chevron
+            showDivider
+            dividerInset={tokens.spacing.lg}
+            onPress={() => setPrivacyVisible(true)}
+          />
+          <ListRow
+            title="Version"
+            trailingSubtext="1.0.0"
+            showDivider={false}
+            onPress={handleVersionTap}
+            accessibilityLabel="Version 1.0.0"
+          />
+        </Section>
+      </ScrollView>
 
-      <View style={styles.aboutRow}>
-        <Pressable onPress={handleInfoIconTap} style={styles.infoTap}>
-          <Feather name="info" size={15} color={tokens.colors.outline} />
-          <Text style={[tokens.typography.bodySm, { color: tokens.colors.outline }]}>
-            Local SQLite storage · v1.0.0
+      {isDirty ? (
+        <View
+          style={[
+            styles.stickyBar,
+            tokens.elevation.shadow,
+            {
+              backgroundColor: tokens.colors.surface,
+              borderTopColor: tokens.colors.line,
+              paddingHorizontal: horizontalPadding,
+              paddingTop: tokens.spacing.md,
+              paddingBottom: tokens.spacing.md,
+              gap: tokens.spacing.sm,
+            },
+          ]}
+        >
+          <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: tokens.colors.inkMuted }]}>
+            {dirtyCount} unsaved {dirtyCount === 1 ? "change" : "changes"}
           </Text>
-        </Pressable>
-      </View>
+          <View style={[styles.stickyActions, { gap: tokens.spacing.sm }]}>
+            <Button label="Discard" variant="ghost" onPress={handleDiscard} />
+            <Button label="Save changes" variant="primary" flex onPress={handleSave} />
+          </View>
+        </View>
+      ) : null}
+
+      <BottomSheet visible={privacyVisible} onClose={() => setPrivacyVisible(false)}>
+        <View style={{ gap: tokens.spacing.md }}>
+          <Text style={[tokens.typography.heading, { color: tokens.colors.ink }]}>Privacy</Text>
+          <Text style={[tokens.typography.body, { color: tokens.colors.inkMuted }]}>
+            All shifts, breaks, leave records, and notes are stored on this device only. Lock-In works offline with no accounts, analytics, or cloud sync.
+          </Text>
+          <Button label="Done" variant="secondary" fullWidth onPress={() => setPrivacyVisible(false)} />
+        </View>
+      </BottomSheet>
 
       <DataTransferModal
         visible={dataTransferVisible}
         onClose={() => setDataTransferVisible(false)}
-        onExport={() => void handleGenerateExport()}
+        onExport={() => void handleExportJson()}
         onImport={handleImportJson}
       />
     </Screen>
@@ -462,71 +696,51 @@ export function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  screenContent: {
-    paddingBottom: 32,
-  },
-  section: {
-    gap: 6,
-  },
-  sectionLabel: {
-    textTransform: "uppercase",
-    letterSpacing: 0.6,
-    paddingHorizontal: 2,
-  },
-  groupedCard: {
-    borderWidth: 1,
-    overflow: "hidden",
-  },
   fieldRow: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 4,
+    justifyContent: "center",
   },
   fieldTop: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 12,
   },
-  compactInput: {
-    minWidth: 88,
-    minHeight: 36,
-    paddingHorizontal: 10,
-    borderWidth: 1,
-    textAlign: "right",
-  },
-  errorText: {
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  toggleRow: {
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
+  fieldLabel: {
+    flex: 1,
   },
   divider: {
     height: 1,
   },
-  validationCard: {
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+  switchHitArea: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: "flex-end",
+    justifyContent: "center",
   },
-  appearanceCopy: {
-    flex: 1,
-  },
-  aboutRow: {
-    alignItems: "center",
-    paddingTop: 4,
-  },
-  infoTap: {
+  themeRow: {
+    minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
+    justifyContent: "space-between",
+  },
+  themeRowStacked: {
+    flexDirection: "column",
+    alignItems: "stretch",
+  },
+  themeControlInline: {
+    width: 212,
+  },
+  themeControlFull: {
+    width: "100%",
+  },
+  stickyBar: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderTopWidth: 1,
+  },
+  stickyActions: {
+    flexDirection: "row",
+    alignItems: "center",
   },
 });

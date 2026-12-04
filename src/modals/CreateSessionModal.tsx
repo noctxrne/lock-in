@@ -9,7 +9,7 @@ export function CreateSessionModal(props: {
   return (
     <SessionForm
       visible={props.visible}
-      title="Create Manual Session"
+      title="Add entry"
       mode="create"
       date={props.date}
       onCancel={props.onCancel}

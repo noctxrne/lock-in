@@ -21,6 +21,30 @@ export function formatClock(date: Date) {
   });
 }
 
+export function formatClockParts(date: Date) {
+  const rawHours = date.getHours();
+  const hours12 = rawHours % 12 === 0 ? 12 : rawHours % 12;
+  const minutes = pad(date.getMinutes());
+  const seconds = pad(date.getSeconds());
+  const meridiem = rawHours >= 12 ? "pm" : "am";
+  return {
+    time: `${hours12}:${minutes}`,
+    seconds,
+    meridiem,
+  };
+}
+
+export function formatDurationParts(totalSeconds: number) {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const seconds = safe % 60;
+  return {
+    hoursMinutes: `${pad(hours)}:${pad(minutes)}`,
+    seconds: pad(seconds),
+  };
+}
+
 export function formatFullDate(date: Date) {
   return date.toLocaleDateString([], {
     weekday: "long",
@@ -36,6 +60,14 @@ export function formatDateLabel(dateKey: string) {
     day: "numeric",
     month: "short",
     year: "numeric",
+  });
+}
+
+export function formatDayMonthLabel(dateKey: string) {
+  const date = parseLocalDateTime(`${dateKey}T00:00:00`);
+  return date.toLocaleDateString([], {
+    day: "numeric",
+    month: "long",
   });
 }
 
@@ -73,6 +105,14 @@ export function formatTime(dateLike: string | null) {
   });
 }
 
+export function formatTime24(dateLike: string | null) {
+  if (!dateLike) {
+    return "Live";
+  }
+  const date = parseLocalDateTime(dateLike);
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function formatDuration(totalSeconds: number) {
   const safe = Math.max(0, Math.floor(totalSeconds));
   const hours = Math.floor(safe / 3600);
@@ -89,6 +129,13 @@ export function formatCompactDuration(totalSeconds: number) {
     return `${hours}h ${minutes}m`;
   }
   return `${minutes}m`;
+}
+
+export function formatHoursMinutes(totalSeconds: number) {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  return `${hours}h ${pad(minutes)}m`;
 }
 
 export function formatSignedDuration(totalSeconds: number) {

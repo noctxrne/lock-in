@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { PunchButton } from "@/components/PunchButton";
 import { BottomSheet } from "@/components/BottomSheet";
-import { useAppContext } from "@/context/AppContext";
+import { Button } from "@/components/Button";
 import { useThemeTokens } from "@/theme";
+import { formatDateLabel } from "@/utils/formatters";
 
 export function DayNoteModal({
   visible,
@@ -18,9 +18,7 @@ export function DayNoteModal({
   onCancel: () => void;
   onConfirm: (value: string) => void;
 }) {
-  const { state } = useAppContext();
-  const tokens = useThemeTokens(state.settings.darkMode);
-  const darkMode = state.settings.darkMode;
+  const tokens = useThemeTokens();
   const [value, setValue] = useState(initialValue);
 
   useEffect(() => {
@@ -31,37 +29,46 @@ export function DayNoteModal({
 
   return (
     <BottomSheet visible={visible} onClose={onCancel}>
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={{ gap: tokens.spacing.md }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.header}>
-          <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>
-            {initialValue.trim() ? "View Note" : "Add Note"}
+          <Text style={[tokens.typography.heading, { color: tokens.colors.ink }]}>
+            {initialValue.trim() ? "Edit day note" : "Add day note"}
           </Text>
-          {date ? <Text style={[tokens.typography.monoSm, { color: tokens.colors.outline }]}>{date}</Text> : null}
+          {date ? (
+            <Text style={[tokens.typography.secondary, { color: tokens.colors.inkMuted }]}>
+              {formatDateLabel(date)}
+            </Text>
+          ) : null}
         </View>
 
         <TextInput
           multiline
           value={value}
           onChangeText={setValue}
-          placeholder="Write something for this day..."
-          placeholderTextColor={tokens.colors.outline}
+          placeholder="Add context for this date..."
+          placeholderTextColor={tokens.colors.inkMuted}
           textAlignVertical="top"
-          selectionColor={tokens.colors.primary}
+          selectionColor={tokens.colors.brand}
           style={[
             styles.input,
             tokens.typography.body,
             {
-              color: tokens.colors.onSurface,
-              backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
-              borderColor: tokens.colors.outlineVariant,
+              color: tokens.colors.ink,
+              backgroundColor: tokens.colors.surfaceAlt,
               borderRadius: tokens.radius.card,
+              paddingHorizontal: tokens.spacing.md,
+              paddingVertical: tokens.spacing.md,
             },
           ]}
         />
 
-        <View style={styles.actions}>
-          <PunchButton label="Cancel" variant="secondary" onPress={onCancel} />
-          <PunchButton label="Confirm" icon="check" onPress={() => onConfirm(value)} />
+        <View style={[styles.actions, { gap: tokens.spacing.sm }]}>
+          <Button label="Cancel" variant="secondary" flex onPress={onCancel} />
+          <Button label="Save note" variant="primary" icon="check" flex onPress={() => onConfirm(value)} />
         </View>
       </ScrollView>
     </BottomSheet>
@@ -69,20 +76,13 @@ export function DayNoteModal({
 }
 
 const styles = StyleSheet.create({
-  container: {
-    gap: 14,
-  },
   header: {
-    gap: 4,
+    gap: 2,
   },
   input: {
-    minHeight: 140,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    minHeight: 132,
   },
   actions: {
     flexDirection: "row",
-    gap: 8,
   },
 });

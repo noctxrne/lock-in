@@ -1,62 +1,87 @@
-import { Feather } from "@expo/vector-icons";
 import { useEffect, useRef } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppContext } from "@/context/AppContext";
+import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { useThemeTokens } from "@/theme";
+import { AppIcon } from "./AppIcon";
 
 export function ToastNotification() {
   const { state, dismissToast } = useAppContext();
   const { toasts } = state;
   const latest = toasts[0];
-  const tokens = useThemeTokens(state.settings.darkMode);
-  const darkMode = state.settings.darkMode;
+  const tokens = useThemeTokens();
+  const reducedMotion = useReducedMotion();
   const insets = useSafeAreaInsets();
-  const translateY = useRef(new Animated.Value(-24)).current;
+  const translateY = useRef(new Animated.Value(0)).current;
   const opacity = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!latest) {
       return;
     }
-    translateY.setValue(-24);
     opacity.setValue(0);
-    Animated.parallel([
-      Animated.spring(translateY, {
-        toValue: 0,
-        useNativeDriver: true,
-        tension: 110,
-        friction: 12,
-      }),
+    if (reducedMotion) {
+      translateY.setValue(0);
       Animated.timing(opacity, {
         toValue: 1,
-        duration: 180,
+        duration: tokens.motion.micro,
+        easing: tokens.motion.easeOutCubic,
         useNativeDriver: true,
-      }),
-    ]).start();
+      }).start();
+    } else {
+      translateY.setValue(-16);
+      Animated.parallel([
+        Animated.timing(translateY, {
+          toValue: 0,
+          duration: tokens.motion.state,
+          easing: tokens.motion.easeOutCubic,
+          useNativeDriver: true,
+        }),
+        Animated.timing(opacity, {
+          toValue: 1,
+          duration: tokens.motion.micro,
+          easing: tokens.motion.easeOutCubic,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }
+
     const timeout = setTimeout(() => dismissToast(latest.id), 2500);
     return () => clearTimeout(timeout);
-  }, [dismissToast, latest, opacity, translateY]);
+  }, [dismissToast, latest, opacity, reducedMotion, tokens.motion.easeOutCubic, tokens.motion.micro, tokens.motion.state, translateY]);
 
   if (!latest) {
     return null;
   }
 
-  const palette =
+  const accentColor =
     latest.type === "success"
-      ? { bg: tokens.colors.successContainer, fg: tokens.colors.onSuccessContainer, icon: "check-circle" as const, title: "Updated" }
+      ? tokens.colors.brand
       : latest.type === "warning"
-        ? { bg: tokens.colors.warningContainer, fg: tokens.colors.onWarningContainer, icon: "alert-triangle" as const, title: "Check This" }
+        ? tokens.colors.accentAmber
         : latest.type === "error"
-          ? { bg: tokens.colors.errorContainer, fg: tokens.colors.onErrorContainer, icon: "x-circle" as const, title: "Something Went Wrong" }
-          : { bg: tokens.colors.accentContainer, fg: tokens.colors.onAccentContainer, icon: "info" as const, title: "Notice" };
+          ? tokens.colors.danger
+          : tokens.colors.accentBlue;
+
+  const iconName =
+    latest.type === "success"
+      ? "check-circle-outline"
+      : latest.type === "warning"
+        ? "alert-circle-outline"
+        : latest.type === "error"
+          ? "close-circle-outline"
+          : "information-outline";
 
   return (
     <Animated.View
+      pointerEvents="box-none"
       style={[
         styles.wrapper,
         {
-          top: insets.top + 10,
+          top: insets.top + tokens.spacing.sm,
+          left: tokens.spacing.lg,
+          right: tokens.spacing.lg,
           opacity,
           transform: [{ translateY }],
         },
@@ -65,23 +90,38 @@ export function ToastNotification() {
       <View
         style={[
           styles.container,
+          tokens.elevation.shadow,
           {
-            backgroundColor: darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest,
-            borderColor: tokens.colors.outlineVariant,
+            backgroundColor: tokens.colors.surface,
+            borderColor: tokens.colors.line,
             borderRadius: tokens.radius.card,
-            shadowColor: darkMode ? "#000000" : "#181C1C",
+            paddingHorizontal: tokens.spacing.md,
+            paddingVertical: tokens.spacing.md,
+            gap: tokens.spacing.md,
           },
         ]}
       >
-        <View style={[styles.iconWrap, { backgroundColor: palette.bg, borderRadius: tokens.radius.sm }]}>
-          <Feather name={palette.icon} size={16} color={palette.fg} />
-        </View>
-        <View style={styles.textWrap}>
-          <Text style={[tokens.typography.badge, { color: tokens.colors.onSurface, fontSize: 13 }]}>{palette.title}</Text>
-          <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>{latest.message}</Text>
-        </View>
-        <Pressable hitSlop={10} onPress={() => dismissToast(latest.id)} style={styles.closeButton}>
-          <Feather name="x" size={16} color={tokens.colors.onSurfaceVariant} />
+        <AppIcon name={iconName} size="inline" color={accentColor} />
+        <Text
+          numberOfLines={2}
+          style={[tokens.typography.secondaryMedium, { color: tokens.colors.ink, flex: 1 }]}
+        >
+          {latest.message}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss notification"
+          onPress={() => dismissToast(latest.id)}
+          style={({ pressed }) => [
+            styles.closeButton,
+            {
+              minWidth: tokens.sizes.touchMin,
+              minHeight: tokens.sizes.touchMin,
+              opacity: pressed ? 0.6 : 1,
+            },
+          ]}
+        >
+          <AppIcon name="close" size="inline" color={tokens.colors.inkMuted} />
         </Pressable>
       </View>
     </Animated.View>
@@ -91,37 +131,16 @@ export function ToastNotification() {
 const styles = StyleSheet.create({
   wrapper: {
     position: "absolute",
-    left: 16,
-    right: 16,
     zIndex: 20,
   },
   container: {
-    minHeight: 60,
     borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    shadowOpacity: 0.14,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
-  },
-  iconWrap: {
-    width: 34,
-    height: 34,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  textWrap: {
-    flex: 1,
-    gap: 2,
   },
   closeButton: {
-    width: 28,
-    height: 28,
     alignItems: "center",
     justifyContent: "center",
+    marginRight: -8,
   },
 });

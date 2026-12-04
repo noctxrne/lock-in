@@ -1,6 +1,6 @@
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useAppContext } from "@/context/AppContext";
+import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { useThemeTokens } from "@/theme";
 
 export function BottomSheet({
@@ -14,32 +14,55 @@ export function BottomSheet({
   dismissible?: boolean;
   children: React.ReactNode;
 }) {
-  const { state } = useAppContext();
-  const tokens = useThemeTokens(state.settings.darkMode);
+  const tokens = useThemeTokens();
   const insets = useSafeAreaInsets();
-  const darkMode = state.settings.darkMode;
+  const reducedMotion = useReducedMotion();
 
   return (
-    <Modal animationType="slide" transparent visible={visible} onRequestClose={dismissible ? onClose : undefined}>
+    <Modal
+      animationType={reducedMotion ? "fade" : "slide"}
+      transparent
+      visible={visible}
+      onRequestClose={dismissible ? onClose : undefined}
+    >
       <KeyboardAvoidingView
         style={styles.overlay}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
-        keyboardVerticalOffset={12}
+        keyboardVerticalOffset={tokens.spacing.md}
       >
-        <Pressable style={styles.scrim} onPress={dismissible ? onClose : undefined} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close sheet"
+          style={[styles.scrim, { backgroundColor: tokens.colors.scrim }]}
+          onPress={dismissible ? onClose : undefined}
+        />
         <View
           style={[
             styles.sheet,
+            tokens.elevation.shadow,
             {
-              backgroundColor: darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest,
-              borderColor: tokens.colors.outlineVariant,
+              backgroundColor: tokens.colors.surface,
+              borderTopColor: tokens.colors.line,
               borderTopLeftRadius: tokens.radius.sheet,
               borderTopRightRadius: tokens.radius.sheet,
-              paddingBottom: 16 + insets.bottom,
+              paddingHorizontal: tokens.spacing.lg,
+              paddingTop: tokens.spacing.md,
+              paddingBottom: Math.max(tokens.spacing.lg, insets.bottom + tokens.spacing.lg),
+              gap: tokens.spacing.lg,
             },
           ]}
         >
-          <View style={[styles.handle, { backgroundColor: tokens.colors.outlineVariant }]} />
+          <View
+            style={[
+              styles.handle,
+              {
+                width: tokens.sizes.sheetHandleWidth,
+                height: tokens.sizes.sheetHandleHeight,
+                borderRadius: tokens.radius.pill,
+                backgroundColor: tokens.colors.lineStrong,
+              },
+            ]}
+          />
           {children}
         </View>
       </KeyboardAvoidingView>
@@ -54,19 +77,12 @@ const styles = StyleSheet.create({
   },
   scrim: {
     flex: 1,
-    backgroundColor: "rgba(11, 15, 14, 0.45)",
   },
   sheet: {
-    borderWidth: 1,
-    borderBottomWidth: 0,
-    padding: 16,
-    gap: 16,
+    borderTopWidth: 1,
     maxHeight: "88%",
   },
   handle: {
-    width: 40,
-    height: 4,
-    borderRadius: 999,
     alignSelf: "center",
   },
 });

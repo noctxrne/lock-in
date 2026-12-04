@@ -1,16 +1,17 @@
 import { useMemo, useState } from "react";
-import { Feather } from "@expo/vector-icons";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { BottomSheet } from "@/components/BottomSheet";
+import { Button } from "@/components/Button";
 import { CalendarGrid } from "@/components/CalendarGrid";
-import { PunchButton } from "@/components/PunchButton";
+import { EmptyState } from "@/components/EmptyState";
+import { ListRow } from "@/components/ListRow";
 import { SessionCard } from "@/components/SessionCard";
+import { Tag } from "@/components/Tag";
 import { useAppContext } from "@/context/AppContext";
 import { DayNoteModal } from "@/modals/DayNoteModal";
 import { useThemeTokens } from "@/theme";
-import { getLeaveTypeColor, getLeaveTypeLabel } from "@/utils/leaveUtils";
-
-const noteMarkerIcon = require("../../assets/calendar-icons/bookmark.png");
-const sessionNonPrimaryIcon = require("../../assets/calendar-icons/session-nonprimary.png");
+import { formatDateLabel, formatHoursMinutes } from "@/utils/formatters";
+import { getLeaveTypeLabel, getLeaveTypeTone } from "@/utils/leaveUtils";
 
 export function CalendarSubView({
   selectedDate,
@@ -30,14 +31,35 @@ export function CalendarSubView({
   onAssignDayType: (date: string) => void;
 }) {
   const { state, actions } = useAppContext();
-  const tokens = useThemeTokens(state.settings.darkMode);
-  const darkMode = state.settings.darkMode;
+  const tokens = useThemeTokens();
   const [noteModalVisible, setNoteModalVisible] = useState(false);
+  const [symbolsSheetVisible, setSymbolsSheetVisible] = useState(false);
+
   const selectedSummary = useMemo(
     () => state.daySummaries.find((item) => item.date === selectedDate),
     [selectedDate, state.daySummaries],
   );
   const selectedNote = selectedSummary?.note?.note ?? "";
+
+  const monthStats = useMemo(() => {
+    let workedSec = 0;
+    let daysWorked = 0;
+    let leaveDays = 0;
+    let missingPrimary = 0;
+    for (const item of state.daySummaries) {
+      workedSec += item.totalWorkingHoursSec;
+      if (item.sessions.length > 0) {
+        daysWorked += 1;
+        if (!item.primarySession) {
+          missingPrimary += 1;
+        }
+      }
+      if (item.isPaidLeave) {
+        leaveDays += 1;
+      }
+    }
+    return { workedSec, daysWorked, leaveDays, missingPrimary };
+  }, [state.daySummaries]);
 
   const openNoteModal = () => {
     if (!selectedDate) {
@@ -56,11 +78,29 @@ export function CalendarSubView({
     onOverlayVisibilityChange?.(false);
   };
 
-  const dayTypeButtonLabel = selectedSummary?.isPaidLeave ? "Change Day Type" : "Day Type";
-  const cardBg = darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest;
+  const inlineLegend = [
+    { key: "worked", label: "Worked", color: tokens.colors.brand, hollow: false },
+    { key: "leave", label: "Leave", color: tokens.colors.accentAmber, hollow: false },
+    { key: "half", label: "Half day", color: tokens.colors.accentAmber, hollow: true },
+    { key: "note", label: "Note", color: tokens.colors.accentBlue, hollow: false },
+  ];
+
+  const allSymbols = [
+    { name: "Worked day", detail: "Logged primary shift hours", code: "TM / +OT", dot: tokens.colors.brand },
+    { name: "Active session", detail: "Shift currently running", code: "Live", dot: tokens.colors.brand },
+    { name: "Casual leave", detail: "Counts against annual casual quota", code: "CL", dot: tokens.colors.accentAmber },
+    { name: "Sick leave", detail: "Counts against annual sick quota", code: "SL", dot: tokens.colors.accentAmber },
+    { name: "Half day", detail: "Morning or afternoon off (0.5 day)", code: "HD", dot: tokens.colors.accentAmber },
+    { name: "Paid leave", detail: "Standard paid leave or holiday", code: "PL", dot: tokens.colors.accentBlue },
+    { name: "Loss of pay", detail: "Unpaid leave day", code: "LOP", dot: tokens.colors.danger },
+    { name: "Day note", detail: "Saved note attached to date", code: "Note", dot: tokens.colors.accentBlue },
+    { name: "Primary missing", detail: "Multiple sessions need one primary", code: "!", dot: tokens.colors.danger },
+  ];
+
+  const dayTypeButtonLabel = selectedSummary?.isPaidLeave ? "Change day type" : "Day type";
 
   return (
-    <View style={styles.container}>
+    <View style={{ gap: tokens.spacing.md }}>
       <CalendarGrid
         monthKey={state.monthKey}
         summaries={state.daySummaries}
@@ -68,129 +108,141 @@ export function CalendarSubView({
         onSelect={(date) => onSelectDate(date)}
       />
 
-      <View style={styles.lowerContent}>
-        {selectedDate ? (
-          <View
-            style={[
-              styles.noteStrip,
-              {
-                backgroundColor: cardBg,
-                borderColor: tokens.colors.outlineVariant,
-                borderRadius: tokens.radius.card,
-              },
-            ]}
-          >
-            <View style={styles.noteStripLeft}>
-              <Feather
-                name="bookmark"
-                size={16}
-                color={tokens.colors.primary}
-                style={styles.noteStripIcon}
+      {/* Month summary strip */}
+      <View style={{ gap: tokens.spacing.xs }}>
+        <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: tokens.colors.inkMuted }]}>
+          {formatHoursMinutes(monthStats.workedSec)} worked · {monthStats.daysWorked}{" "}
+          {monthStats.daysWorked === 1 ? "day" : "days"} · {monthStats.leaveDays}{" "}
+          {monthStats.leaveDays === 1 ? "leave day" : "leave days"}
+        </Text>
+        {monthStats.missingPrimary > 0 ? (
+          <Text style={[tokens.typography.secondary, { color: tokens.colors.danger }]}>
+            {monthStats.missingPrimary} {monthStats.missingPrimary === 1 ? "day needs" : "days need"} a primary session.
+          </Text>
+        ) : null}
+      </View>
+
+      {/* Compact legend (4 items) + More symbols */}
+      <View style={styles.legendRow}>
+        <View style={[styles.legendItems, { gap: tokens.spacing.md }]}>
+          {inlineLegend.map((item) => (
+            <View key={item.key} style={[styles.legendItem, { gap: tokens.spacing.xs }]}>
+              <View
+                style={{
+                  width: tokens.sizes.dot,
+                  height: tokens.sizes.dot,
+                  borderRadius: tokens.radius.pill,
+                  backgroundColor: item.hollow ? "transparent" : item.color,
+                  borderWidth: item.hollow ? 1.5 : 0,
+                  borderColor: item.hollow ? item.color : "transparent",
+                }}
               />
-              <Text
-                style={[
-                  tokens.typography.bodySm,
-                  {
-                    color: selectedNote.trim()
-                      ? tokens.colors.onSurfaceVariant
-                      : tokens.colors.outline,
-                    flex: 1,
-                  },
-                ]}
-                numberOfLines={3}
-              >
-                {selectedNote.trim() ? selectedNote : "No note for this date"}
+              <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>
+                {item.label}
               </Text>
             </View>
-            <Pressable
-              onPress={openNoteModal}
-              style={[
-                styles.noteActionButton,
-                {
-                  backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
-                  borderColor: tokens.colors.outlineVariant,
-                  borderRadius: tokens.radius.sm,
-                },
-              ]}
-            >
-              <Text style={[tokens.typography.badge, { color: tokens.colors.onSurface }]}>
-                {selectedNote.trim() ? "Edit Note" : "Add Note"}
+          ))}
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="More calendar symbols"
+          onPress={() => {
+            onOverlayVisibilityChange?.(true);
+            setSymbolsSheetVisible(true);
+          }}
+          style={({ pressed }) => [
+            styles.moreSymbolsBtn,
+            {
+              minHeight: tokens.sizes.touchMin,
+              opacity: pressed ? 0.65 : 1,
+            },
+          ]}
+        >
+          <Text style={[tokens.typography.secondaryStrong, { color: tokens.colors.brand }]}>
+            More symbols
+          </Text>
+        </Pressable>
+      </View>
+
+      {/* Selected day detail panel */}
+      {selectedDate ? (
+        <View
+          style={[
+            styles.dayCard,
+            {
+              backgroundColor: tokens.colors.surface,
+              borderColor: tokens.colors.line,
+              borderRadius: tokens.radius.card,
+            },
+          ]}
+        >
+          <View style={[styles.dayCardHeader, { padding: tokens.spacing.lg, gap: tokens.spacing.sm }]}>
+            <View style={styles.dayHeaderTop}>
+              <Text style={[tokens.typography.heading, { color: tokens.colors.ink, flex: 1 }]}>
+                {formatDateLabel(selectedDate)}
               </Text>
-            </Pressable>
-          </View>
-        ) : null}
-
-        {selectedDate && !selectedSummary ? (
-          <View style={styles.actionRow}>
-            <PunchButton size="compact" icon="plus" label="Add Session" onPress={() => onCreateSession(selectedDate)} />
-            <PunchButton
-              size="compact"
-              icon="calendar"
-              label="Day Type"
-              variant="secondary"
-              onPress={() => onAssignDayType(selectedDate)}
-            />
-          </View>
-        ) : null}
-
-        {selectedSummary ? (
-          <View style={styles.dayPanel}>
-            {selectedSummary.sessions.length > 0 && !selectedSummary.primarySession ? (
-              <View
-                style={[
-                  styles.warningCard,
-                  {
-                    backgroundColor: tokens.colors.errorContainer,
-                    borderColor: tokens.colors.danger,
-                    borderRadius: tokens.radius.card,
-                  },
-                ]}
-              >
-                <Text style={[tokens.typography.badge, { color: tokens.colors.onErrorContainer, fontSize: 13 }]}>
-                  Primary session missing
-                </Text>
-                <Text style={[tokens.typography.bodySm, { color: tokens.colors.onErrorContainer }]}>
-                  Select one session as primary so totals and balance remain accurate.
-                </Text>
+              <View style={[styles.dayHeaderTags, { gap: tokens.spacing.xs }]}>
+                {selectedSummary?.isPaidLeave ? (
+                  <Tag
+                    label={getLeaveTypeLabel(selectedSummary.paidLeaveType ?? "paid")}
+                    tone={getLeaveTypeTone(selectedSummary.paidLeaveType ?? "paid")}
+                  />
+                ) : null}
+                {selectedSummary && selectedSummary.sessions.length > 0 && !selectedSummary.primarySession ? (
+                  <Tag label="Needs primary" tone="danger" dot />
+                ) : null}
               </View>
-            ) : null}
+            </View>
 
-            <View style={styles.actionRow}>
-              <PunchButton
+            <View style={[styles.actionRow, { gap: tokens.spacing.sm }]}>
+              <Button
                 size="compact"
-                icon="plus"
-                label="Add Session"
-                onPress={() => onCreateSession(selectedSummary.date)}
-              />
-              <PunchButton
-                size="compact"
-                icon="calendar"
-                label={dayTypeButtonLabel}
                 variant="secondary"
-                onPress={() => onAssignDayType(selectedSummary.date)}
+                icon="plus"
+                label="Add session"
+                flex
+                onPress={() => onCreateSession(selectedDate)}
+              />
+              <Button
+                size="compact"
+                variant="secondary"
+                icon="calendar-month-outline"
+                label={dayTypeButtonLabel}
+                flex
+                onPress={() => onAssignDayType(selectedDate)}
               />
             </View>
+          </View>
 
-            {selectedSummary.isPaidLeave ? (
-              <View
-                style={[
-                  styles.leaveStatusBanner,
-                  {
-                    backgroundColor: tokens.colors.leaveContainer,
-                    borderRadius: tokens.radius.sm,
-                  },
-                ]}
-              >
-                <Text style={[tokens.typography.bodySm, { color: tokens.colors.onLeaveContainer, fontWeight: "600" }]}>
-                  {getLeaveTypeLabel(selectedSummary.paidLeaveType ?? "paid")}
-                </Text>
-              </View>
-            ) : null}
+          <View style={[styles.divider, { backgroundColor: tokens.colors.line }]} />
 
-            {selectedSummary.sessions.map((session) => (
+          <ListRow
+            title={selectedNote.trim() ? selectedNote : "Add day note"}
+            subtitle={selectedNote.trim() ? "Day note" : "Tap to add context for this date"}
+            leadingIcon="bookmark-outline"
+            chevron
+            onPress={openNoteModal}
+            showDivider={Boolean(selectedSummary?.sessions.length)}
+            dividerInset={tokens.spacing.lg}
+          />
+
+          {!selectedSummary || selectedSummary.sessions.length === 0 ? (
+            !selectedSummary?.isPaidLeave ? (
+              <EmptyState
+                compact
+                icon="clock-outline"
+                heading="No sessions logged"
+                body="Add a manual entry or mark this date as leave."
+                actionLabel="Add session"
+                onAction={() => onCreateSession(selectedDate)}
+              />
+            ) : null
+          ) : (
+            selectedSummary.sessions.map((session, index) => (
               <SessionCard
                 key={session.id}
                 session={session}
+                showDivider={index < selectedSummary.sessions.length - 1}
                 onEdit={() => onEditSession(session.id)}
                 onDelete={() => onDeleteSession(session.id)}
                 onSetPrimary={
@@ -199,56 +251,36 @@ export function CalendarSubView({
                     : () => void actions.handleSetPrimarySession(selectedSummary.date, session.id)
                 }
               />
-            ))}
-          </View>
-        ) : null}
-
-        <View style={[styles.legendSection, { borderTopColor: tokens.colors.outlineVariant }]}>
-          <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Legend</Text>
-          <View style={styles.legendGrid}>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: tokens.colors.success }]} />
-              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>TM / +OT</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: tokens.colors.accent }]} />
-              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>Live</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: tokens.colors.warning }]} />
-              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>Shortfall (-SF)</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: getLeaveTypeColor("casual") }]} />
-              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>Casual (CL)</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: getLeaveTypeColor("sick") }]} />
-              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>Sick (SL)</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: getLeaveTypeColor("half_day") }]} />
-              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>Half Day (HD)</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: getLeaveTypeColor("paid") }]} />
-              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>Paid Leave (PL)</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: getLeaveTypeColor("lop") }]} />
-              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>Loss of Pay (LOP)</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <Image source={noteMarkerIcon} style={styles.legendIcon} resizeMode="contain" />
-              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>Note</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <Image source={sessionNonPrimaryIcon} style={styles.legendIcon} resizeMode="contain" />
-              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>No Primary</Text>
-            </View>
-          </View>
+            ))
+          )}
         </View>
-      </View>
+      ) : null}
+
+      <BottomSheet
+        visible={symbolsSheetVisible}
+        onClose={() => {
+          setSymbolsSheetVisible(false);
+          onOverlayVisibilityChange?.(false);
+        }}
+      >
+        <Text style={[tokens.typography.heading, { color: tokens.colors.ink }]}>
+          Calendar symbols
+        </Text>
+        <ScrollView showsVerticalScrollIndicator={false} style={styles.symbolsScroll}>
+          {allSymbols.map((item, index) => (
+            <ListRow
+              key={item.name}
+              title={item.name}
+              subtitle={item.detail}
+              leadingDotColor={item.dot}
+              trailingSubtext={item.code}
+              showDivider={index < allSymbols.length - 1}
+              dividerInset={tokens.spacing.lg}
+              rowPaddingHorizontal={0}
+            />
+          ))}
+        </ScrollView>
+      </BottomSheet>
 
       <DayNoteModal
         visible={noteModalVisible}
@@ -265,78 +297,51 @@ export function CalendarSubView({
 }
 
 const styles = StyleSheet.create({
-  container: {
-    gap: 12,
-  },
-  lowerContent: {
-    gap: 12,
-  },
-  dayPanel: {
-    gap: 10,
-  },
-  warningCard: {
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 3,
-  },
-  leaveStatusBanner: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  actionRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  noteStrip: {
-    borderWidth: 1,
-    padding: 12,
+  legendRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 12,
-  },
-  noteStripLeft: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 8,
-  },
-  noteStripIcon: {
-    marginTop: 1,
-  },
-  noteActionButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderWidth: 1,
-  },
-  legendSection: {
-    borderTopWidth: 1,
-    paddingTop: 12,
-    gap: 8,
-  },
-  legendGrid: {
-    flexDirection: "row",
     flexWrap: "wrap",
-    rowGap: 6,
-    columnGap: 14,
+    gap: 8,
+  },
+  legendItems: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    flexShrink: 1,
+    maxWidth: "100%",
   },
   legendItem: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
   },
-  legendDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 999,
+  moreSymbolsBtn: {
+    justifyContent: "center",
   },
-  legendIcon: {
-    width: 10,
-    height: 10,
+  dayCard: {
+    borderWidth: 1,
+    overflow: "hidden",
   },
-  legendLabel: {
-    fontSize: 11.5,
-    fontWeight: "500",
+  dayCardHeader: {
+    width: "100%",
+  },
+  dayHeaderTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+  },
+  dayHeaderTags: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  actionRow: {
+    flexDirection: "row",
+  },
+  divider: {
+    height: 1,
+  },
+  symbolsScroll: {
+    maxHeight: 380,
   },
 });

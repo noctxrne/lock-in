@@ -1,23 +1,28 @@
-import { darkColors, lightColors } from "./colors";
-import { spacing } from "./spacing";
-import { typography } from "./typography";
-import { motion } from "./motion";
+import React, { createContext, useContext } from "react";
+import { useWindowDimensions } from "react-native";
+import { getThemeTokens, sizes, spacing, ThemeTokens } from "./tokens";
 
-export function useThemeTokens(darkMode: boolean) {
-  return {
-    colors: darkMode ? darkColors : lightColors,
-    spacing,
-    typography,
-    motion,
-    radius: {
-      sm: 8,
-      card: 14,
-      md: 16,
-      lg: 20,
-      button: 14,
-      input: 10,
-      pill: 999,
-      sheet: 20,
-    },
-  };
+export * from "./tokens";
+
+const ThemeModeContext = createContext<boolean>(false);
+
+export function ThemeModeProvider({
+  darkMode,
+  children,
+}: {
+  darkMode: boolean;
+  children: React.ReactNode;
+}) {
+  return React.createElement(ThemeModeContext.Provider, { value: darkMode }, children);
+}
+
+export function useThemeTokens(darkModeOverride?: boolean): ThemeTokens {
+  const contextDarkMode = useContext(ThemeModeContext);
+  const effectiveDarkMode = darkModeOverride ?? contextDarkMode;
+  return getThemeTokens(effectiveDarkMode);
+}
+
+export function useScreenHorizontalPadding(): number {
+  const { width } = useWindowDimensions();
+  return width >= sizes.wideBreakpoint ? spacing.screenWide : spacing.screen;
 }

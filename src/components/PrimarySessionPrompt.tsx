@@ -1,10 +1,10 @@
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { SessionWithBreaks } from "@/types";
-import { BottomSheet } from "./BottomSheet";
-import { PunchButton } from "./PunchButton";
-import { formatCompactDuration, formatTime } from "@/utils/formatters";
-import { useAppContext } from "@/context/AppContext";
+import { BottomSheet } from "@/components/BottomSheet";
+import { Button } from "@/components/Button";
+import { ListRow } from "@/components/ListRow";
 import { useThemeTokens } from "@/theme";
+import { SessionWithBreaks } from "@/types";
+import { formatCompactDuration, formatTime24 } from "@/utils/formatters";
 
 export function PrimarySessionPrompt({
   visible,
@@ -19,90 +19,76 @@ export function PrimarySessionPrompt({
   onPick: (choice: number | "new") => void;
   onDismiss: () => void;
 }) {
-  const { state } = useAppContext();
-  const tokens = useThemeTokens(state.settings.darkMode);
-  const darkMode = state.settings.darkMode;
+  const tokens = useThemeTokens();
 
   return (
     <BottomSheet visible={visible} onClose={onDismiss}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>
-          Which session should be used as primary?
-        </Text>
-        <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
-          Choose one now, or close this sheet and decide later. Until then, the day will be left without a primary session.
-        </Text>
-        <View style={styles.options}>
-          {existingSessions.map((session) => (
-            <View
+      <ScrollView
+        contentContainerStyle={{ gap: tokens.spacing.md, paddingBottom: tokens.spacing.md }}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.header}>
+          <Text style={[tokens.typography.heading, { color: tokens.colors.ink }]}>
+            Choose primary session
+          </Text>
+          <Text style={[tokens.typography.secondary, { color: tokens.colors.inkMuted }]}>
+            Only one session counts toward daily totals. Choose now or decide later.
+          </Text>
+        </View>
+
+        <View
+          style={[
+            styles.listCard,
+            {
+              backgroundColor: tokens.colors.surface,
+              borderColor: tokens.colors.line,
+              borderRadius: tokens.radius.card,
+            },
+          ]}
+        >
+          {existingSessions.map((session, index) => (
+            <ListRow
               key={session.id}
-              style={[
-                styles.card,
-                {
-                  backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
-                  borderColor: tokens.colors.outlineVariant,
-                  borderRadius: tokens.radius.card,
-                },
-              ]}
-            >
-              <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Existing session</Text>
-              <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>
-                {formatTime(session.punch_in)} – {formatTime(session.punch_out)}
-              </Text>
-              <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
-                Working {formatCompactDuration(session.working_hours_sec)}
-              </Text>
-              <View style={styles.buttonWrap}>
-                <PunchButton size="compact" label="Use as Primary" onPress={() => onPick(session.id)} />
-              </View>
-            </View>
+              title={`${formatTime24(session.punch_in)} – ${formatTime24(session.punch_out)}`}
+              subtitle={`Existing · ${formatCompactDuration(session.working_hours_sec)} worked`}
+              trailing={
+                <Text style={[tokens.typography.secondaryStrong, { color: tokens.colors.brand }]}>
+                  Use primary
+                </Text>
+              }
+              showDivider={Boolean(pendingSessionSummary) || index < existingSessions.length - 1}
+              dividerInset={tokens.spacing.lg}
+              onPress={() => onPick(session.id)}
+            />
           ))}
+
           {pendingSessionSummary ? (
-            <View
-              style={[
-                styles.card,
-                {
-                  backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
-                  borderColor: tokens.colors.outlineVariant,
-                  borderRadius: tokens.radius.card,
-                },
-              ]}
-            >
-              <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>New session</Text>
-              <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>
-                {formatTime(pendingSessionSummary.punchIn)} – {formatTime(pendingSessionSummary.punchOut)}
-              </Text>
-              <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
-                Working {formatCompactDuration(pendingSessionSummary.workingHoursSec)}
-              </Text>
-              <View style={styles.buttonWrap}>
-                <PunchButton size="compact" label="Use as Primary" onPress={() => onPick("new")} />
-              </View>
-            </View>
+            <ListRow
+              title={`${formatTime24(pendingSessionSummary.punchIn)} – ${formatTime24(pendingSessionSummary.punchOut)}`}
+              subtitle={`New entry · ${formatCompactDuration(pendingSessionSummary.workingHoursSec)} worked`}
+              trailing={
+                <Text style={[tokens.typography.secondaryStrong, { color: tokens.colors.brand }]}>
+                  Use primary
+                </Text>
+              }
+              showDivider={false}
+              onPress={() => onPick("new")}
+            />
           ) : null}
         </View>
-        <View style={styles.buttonWrap}>
-          <PunchButton label="Decide Later" variant="secondary" onPress={onDismiss} />
-        </View>
+
+        <Button label="Decide later" variant="secondary" fullWidth onPress={onDismiss} />
       </ScrollView>
     </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  scrollContent: {
-    gap: 12,
-    paddingBottom: 16,
+  header: {
+    gap: 4,
   },
-  options: {
-    gap: 10,
-  },
-  card: {
+  listCard: {
     borderWidth: 1,
-    padding: 14,
-    gap: 8,
-  },
-  buttonWrap: {
-    width: "100%",
+    overflow: "hidden",
   },
 });

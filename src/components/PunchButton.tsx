@@ -1,7 +1,23 @@
-import { Feather } from "@expo/vector-icons";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useAppContext } from "@/context/AppContext";
-import { useThemeTokens } from "@/theme";
+import { ComponentProps } from "react";
+import { AppIconName } from "./AppIcon";
+import { Button } from "./Button";
+
+const FEATHER_TO_MCI: Record<string, AppIconName> = {
+  "log-in": "login",
+  "log-out": "logout",
+  play: "play-outline",
+  coffee: "coffee-outline",
+  plus: "plus",
+  calendar: "calendar-month-outline",
+  target: "target",
+  save: "check",
+  download: "download-outline",
+  upload: "upload-outline",
+  "refresh-cw": "refresh",
+  check: "check",
+  clock: "clock-outline",
+  "arrow-right": "arrow-right",
+};
 
 export function PunchButton({
   label,
@@ -15,116 +31,22 @@ export function PunchButton({
   variant?: "primary" | "secondary" | "danger";
   onPress: () => void;
   disabled?: boolean;
-  icon?: keyof typeof Feather.glyphMap;
+  icon?: string;
   size?: "regular" | "compact";
 }) {
-  const { state } = useAppContext();
-  const tokens = useThemeTokens(state.settings.darkMode);
-  const darkMode = state.settings.darkMode;
-
-  const backgroundColor =
-    variant === "primary"
-      ? disabled
-        ? tokens.colors.surfaceHigh
-        : tokens.colors.primary
-      : variant === "danger"
-        ? size === "compact"
-          ? tokens.colors.errorContainer
-          : tokens.colors.danger
-        : darkMode
-          ? tokens.colors.surfaceLow
-          : tokens.colors.surfaceLowest;
-
-  const borderColor =
-    variant === "primary"
-      ? disabled
-        ? tokens.colors.outlineVariant
-        : tokens.colors.primary
-      : variant === "danger"
-        ? size === "compact"
-          ? tokens.colors.errorContainer
-          : tokens.colors.danger
-        : tokens.colors.outlineVariant;
-
-  const textColor =
-    variant === "primary"
-      ? disabled
-        ? tokens.colors.onSurfaceVariant
-        : tokens.colors.onPrimary
-      : variant === "danger"
-        ? size === "compact"
-          ? tokens.colors.onErrorContainer
-          : tokens.colors.onDanger
-        : tokens.colors.onSurface;
+  const mappedVariant: ComponentProps<typeof Button>["variant"] =
+    variant === "danger" ? "dangerText" : variant;
+  const mappedIcon = icon ? FEATHER_TO_MCI[icon] ?? (icon as AppIconName) : undefined;
 
   return (
-    <Pressable
-      disabled={disabled}
+    <Button
+      label={label}
+      variant={mappedVariant}
+      size={size}
+      icon={mappedIcon}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.button,
-        size === "compact" ? styles.buttonCompact : null,
-        {
-          backgroundColor,
-          borderColor,
-          borderRadius: size === "compact" ? tokens.radius.sm : tokens.radius.button,
-          opacity: disabled ? 0.72 : 1,
-          transform: [{ scale: pressed ? 0.97 : 1 }],
-        },
-      ]}
-    >
-      <View style={styles.content}>
-        {icon ? (
-          <View style={styles.iconSlot}>
-            <Feather name={icon} size={size === "compact" ? 14 : 17} color={textColor} />
-          </View>
-        ) : null}
-        <Text
-          style={[
-            styles.label,
-            size === "compact" ? styles.labelCompact : null,
-            { color: textColor },
-          ]}
-        >
-          {label}
-        </Text>
-      </View>
-    </Pressable>
+      disabled={disabled}
+      flex
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  button: {
-    flex: 1,
-    minHeight: 54,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    paddingHorizontal: 16,
-  },
-  buttonCompact: {
-    minHeight: 42,
-    paddingHorizontal: 12,
-  },
-  label: {
-    fontSize: 15,
-    fontWeight: "600",
-    letterSpacing: 0.1,
-  },
-  labelCompact: {
-    fontSize: 12,
-    fontWeight: "600",
-    textAlign: "center",
-  },
-  content: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-  iconSlot: {
-    width: 17,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-});

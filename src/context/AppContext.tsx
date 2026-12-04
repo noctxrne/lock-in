@@ -1,5 +1,6 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef } from "react";
-import { AppState as RNAppState, InteractionManager } from "react-native";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { AppState as RNAppState, InteractionManager, Platform, useColorScheme } from "react-native";
+import * as FileSystem from "expo-file-system/legacy";
 import { listAuditLogs } from "@/db/audit";
 import { saveDayNote } from "@/db/dayNotes";
 import { getSettings, updateSetting, updateSettings } from "@/db/settings";
@@ -33,13 +34,66 @@ import {
 } from "@/utils/notifications";
 import { defaultSettings, getBreakAllowanceUsedSec } from "@/utils/timeCalculations";
 
+export type ThemeMode = "system" | "light" | "dark";
+
+const THEME_STORAGE_KEY = "lockin.themeMode";
+const THEME_FILE_NAME = "lockin-theme-mode.json";
+
+async function loadSavedThemeMode(): Promise<ThemeMode> {
+  try {
+    if (Platform.OS === "web" && typeof window !== "undefined" && window.localStorage) {
+      const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === "system" || saved === "light" || saved === "dark") {
+        return saved;
+      }
+      return "system";
+    }
+    const baseDir = FileSystem.documentDirectory ?? FileSystem.cacheDirectory;
+    if (!baseDir) {
+      return "system";
+    }
+    const uri = `${baseDir}${THEME_FILE_NAME}`;
+    const info = await FileSystem.getInfoAsync(uri);
+    if (!info.exists) {
+      return "system";
+    }
+    const raw = await FileSystem.readAsStringAsync(uri);
+    const parsed = JSON.parse(raw) as { themeMode?: string };
+    if (parsed.themeMode === "system" || parsed.themeMode === "light" || parsed.themeMode === "dark") {
+      return parsed.themeMode;
+    }
+  } catch {
+    // Fallback cleanly to system theme
+  }
+  return "system";
+}
+
+async function persistThemeMode(mode: ThemeMode): Promise<void> {
+  try {
+    if (Platform.OS === "web" && typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(THEME_STORAGE_KEY, mode);
+      return;
+    }
+    const baseDir = FileSystem.documentDirectory ?? FileSystem.cacheDirectory;
+    if (!baseDir) {
+      return;
+    }
+    await FileSystem.writeAsStringAsync(`${baseDir}${THEME_FILE_NAME}`, JSON.stringify({ themeMode: mode }));
+  } catch {
+    // Non-fatal persistence error
+  }
+}
+
 type AppState = {
   ready: boolean;
   loading: boolean;
   settings: Settings;
+  themeMode: ThemeMode;
+  resolvedDarkMode: boolean;
   sessions: SessionWithBreaks[];
   activeSession: SessionWithBreaks | null;
   auditLogs: AuditLogRecord[];
+  lastSeenAuditId: number | null;
   monthKey: string;
   daySummaries: DaySummary[];
   selectedReportYear: number;
@@ -55,6 +109,8 @@ type AppContextValue = {
   refreshAll: () => Promise<void>;
   setMonthKey: (monthKey: string) => Promise<void>;
   setSelectedReportYear: (year: number) => Promise<void>;
+  setThemeMode: (mode: ThemeMode) => Promise<void>;
+  markActivitySeen: () => void;
   updateAppSetting: <K extends keyof Settings>(key: K, value: Settings[K]) => Promise<void>;
   saveAppSettings: (settings: Partial<Settings>) => Promise<void>;
   pushToast: (type: ToastMessage["type"], message: string) => void;
@@ -83,9 +139,11 @@ type Action =
   | { type: "SET_LOADING"; payload: boolean }
   | { type: "SET_READY"; payload: boolean }
   | { type: "SET_SETTINGS"; payload: Settings }
+  | { type: "SET_THEME_MODE"; payload: ThemeMode }
   | { type: "SET_SESSIONS"; payload: SessionWithBreaks[] }
   | { type: "SET_ACTIVE_SESSION"; payload: SessionWithBreaks | null }
   | { type: "SET_AUDIT_LOGS"; payload: AuditLogRecord[] }
+  | { type: "SET_LAST_SEEN_AUDIT_ID"; payload: number | null }
   | { type: "SET_MONTH_KEY"; payload: string }
   | { type: "SET_ACTIVE_LEAVE_TYPE"; payload: LeaveType | null }
   | { type: "SET_DAY_SUMMARIES"; payload: DaySummary[] }
@@ -104,12 +162,23 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, ready: action.payload };
     case "SET_SETTINGS":
       return { ...state, settings: action.payload };
+    case "SET_THEME_MODE":
+      return { ...state, themeMode: action.payload };
     case "SET_SESSIONS":
       return { ...state, sessions: action.payload };
     case "SET_ACTIVE_SESSION":
       return { ...state, activeSession: action.payload };
     case "SET_AUDIT_LOGS":
-      return { ...state, auditLogs: action.payload };
+      return {
+        ...state,
+        auditLogs: action.payload,
+        lastSeenAuditId:
+          state.lastSeenAuditId === null && action.payload.length > 0
+            ? action.payload[0].id
+            : state.lastSeenAuditId,
+      };
+    case "SET_LAST_SEEN_AUDIT_ID":
+      return { ...state, lastSeenAuditId: action.payload };
     case "SET_MONTH_KEY":
       return { ...state, monthKey: action.payload };
     case "SET_ACTIVE_LEAVE_TYPE":
@@ -123,7 +192,7 @@ function reducer(state: AppState, action: Action): AppState {
     case "SET_REPORT_YEARS":
       return { ...state, reportYears: action.payload };
     case "ADD_TOAST":
-      return { ...state, toasts: [...state.toasts, action.payload] };
+      return { ...state, toasts: [action.payload] };
     case "DISMISS_TOAST":
       return { ...state, toasts: state.toasts.filter((toast) => toast.id !== action.payload) };
     case "SET_NOTIFICATION_PERMISSION":
@@ -137,9 +206,12 @@ const initialState: AppState = {
   ready: false,
   loading: false,
   settings: defaultSettings(),
+  themeMode: "system",
+  resolvedDarkMode: false,
   sessions: [],
   activeSession: null,
   auditLogs: [],
+  lastSeenAuditId: null,
   monthKey: initialMonthKey,
   daySummaries: [],
   selectedReportYear: initialReportYear,
@@ -152,7 +224,35 @@ const initialState: AppState = {
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
+  const systemScheme = useColorScheme();
+  const [webPrefersDark, setWebPrefersDark] = useState<boolean>(() => {
+    if (Platform.OS === "web" && typeof window !== "undefined" && typeof window.matchMedia === "function") {
+      return window.matchMedia("(prefers-color-scheme: dark)").matches;
+    }
+    return false;
+  });
   const latestMonthRequestRef = useRef(initialMonthKey);
+
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    setWebPrefersDark(mq.matches);
+    const handler = (event: MediaQueryListEvent) => setWebPrefersDark(event.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
+
+  useEffect(() => {
+    void loadSavedThemeMode().then((mode) => {
+      dispatch({ type: "SET_THEME_MODE", payload: mode });
+    });
+  }, []);
+
+  const systemIsDark = Platform.OS === "web" ? webPrefersDark : systemScheme === "dark";
+  const resolvedDarkMode =
+    state.themeMode === "system" ? systemIsDark : state.themeMode === "dark";
 
   const pushToast = useCallback((type: ToastMessage["type"], message: string) => {
     const id = `${Date.now()}-${Math.random()}`;
@@ -162,6 +262,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const dismissToast = useCallback((id: string) => {
     dispatch({ type: "DISMISS_TOAST", payload: id });
   }, []);
+
+  const markActivitySeen = useCallback(() => {
+    const topId = state.auditLogs[0]?.id ?? 0;
+    dispatch({ type: "SET_LAST_SEEN_AUDIT_ID", payload: topId });
+  }, [state.auditLogs]);
 
   const loadMonth = useCallback(async (monthKey: string) => {
     latestMonthRequestRef.current = monthKey;
@@ -186,14 +291,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const recovered = await recoverActiveSessionIfNeeded();
       if (recovered.autoClosed) {
-        pushToast("info", "An open session was auto-closed at Work End Time.");
+        pushToast("info", "An open session was auto-closed at work end.");
       }
 
       const [settings, sessions, activeSession, auditLogs, todayLeave] = await Promise.all([
         getSettings(),
         getSessionsByMonth(state.monthKey),
         getActiveSession(),
-        listAuditLogs(),
+        listAuditLogs(500),
         getPaidLeaveByDate(getTodayDateKey(new Date())),
       ]);
 
@@ -201,7 +306,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: "SET_SESSIONS", payload: sessions });
       dispatch({ type: "SET_ACTIVE_SESSION", payload: activeSession });
       dispatch({ type: "SET_AUDIT_LOGS", payload: auditLogs });
-      dispatch({ type: "SET_ACTIVE_LEAVE_TYPE", payload: todayLeave?.leave_type as LeaveType ?? null });
+      dispatch({ type: "SET_ACTIVE_LEAVE_TYPE", payload: (todayLeave?.leave_type as LeaveType) ?? null });
 
       await Promise.all([loadMonth(state.monthKey), loadReport(state.selectedReportYear)]);
     } catch (error) {
@@ -226,7 +331,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const handleActiveSessionCheck = async () => {
       const recovered = await recoverActiveSessionIfNeeded();
       if (recovered.autoClosed) {
-        pushToast("info", "An open session was auto-closed at Work End Time.");
+        pushToast("info", "An open session was auto-closed at work end.");
         await refreshAll();
       }
     };
@@ -262,7 +367,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       void (async () => {
         const recovered = await recoverActiveSessionIfNeeded();
         if (recovered.autoClosed) {
-          pushToast("info", "An open session was auto-closed at Work End Time.");
+          pushToast("info", "An open session was auto-closed at work end.");
           await refreshAll();
         }
       })();
@@ -299,7 +404,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } else {
       pushToast("info", "Notifications are off, so Lock-In will use in-app reminders.");
     }
-  }, [pushToast, state.notificationPermissionGranted, state.settings]);
+  }, [pushToast, state.activeLeaveType, state.notificationPermissionGranted, state.settings]);
 
   const wrapMutation = useCallback(
     async (job: () => Promise<void>, successMessage?: string) => {
@@ -338,16 +443,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [wrapMutation],
   );
 
+  const setThemeMode = useCallback(
+    async (mode: ThemeMode) => {
+      dispatch({ type: "SET_THEME_MODE", payload: mode });
+      await persistThemeMode(mode);
+      const nextDark = mode === "system" ? systemIsDark : mode === "dark";
+      await updateSetting("darkMode", nextDark);
+      const updated = await getSettings();
+      dispatch({ type: "SET_SETTINGS", payload: updated });
+    },
+    [systemIsDark],
+  );
+
   const actions = useMemo(
     () => ({
       handlePunchIn: async () =>
         wrapMutation(async () => {
           await punchIn();
-        }, "Session started."),
+        }, "Punched in."),
       handlePunchOut: async () =>
         wrapMutation(async () => {
           await punchOut();
-        }, "Session closed."),
+        }, "Punched out."),
       handleBreakToggle: async () =>
         wrapMutation(async () => {
           const active = await getActiveSession();
@@ -357,11 +474,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } else {
             await breakIn();
           }
-        }, "Break status updated."),
+        }, "Break updated."),
       handleCreateManualSession: async (...args: Parameters<typeof createManualSession>) =>
         wrapMutation(async () => {
           await createManualSession(...args);
-        }, "Manual session created."),
+        }, "Entry saved."),
       handleUpdateSession: async (...args: Parameters<typeof updateSession>) =>
         wrapMutation(async () => {
           await updateSession(...args);
@@ -381,11 +498,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       handleMarkPaidLeave: async (date: string, leaveType: LeaveType) =>
         wrapMutation(async () => {
           await markDateAsPaidLeaveWithType(date, leaveType);
-        }, `Marked as ${leaveType} leave.`),
+        }, "Day type updated."),
       handleUnmarkPaidLeave: async (date: string) =>
         wrapMutation(async () => {
           await unmarkDateAsPaidLeave(date);
-        }, "Paid leave removed."),
+        }, "Day type cleared."),
       handleSaveDayNote: async (date: string, note: string) =>
         wrapMutation(async () => {
           await saveDayNote(date, note);
@@ -412,13 +529,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [loadReport],
   );
 
+  const resolvedState = useMemo(
+    () => ({
+      ...state,
+      resolvedDarkMode,
+      settings: {
+        ...state.settings,
+        darkMode: resolvedDarkMode,
+      },
+    }),
+    [resolvedDarkMode, state],
+  );
+
   return (
     <AppContext.Provider
       value={{
-        state,
+        state: resolvedState,
         refreshAll,
         setMonthKey,
         setSelectedReportYear,
+        setThemeMode,
+        markActivitySeen,
         updateAppSetting,
         saveAppSettings,
         pushToast,

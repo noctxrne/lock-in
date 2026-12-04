@@ -1,5 +1,4 @@
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { useAppContext } from "@/context/AppContext";
 import { useThemeTokens } from "@/theme";
 
 export function CenteredModal({
@@ -11,29 +10,31 @@ export function CenteredModal({
   onClose: () => void;
   children: React.ReactNode;
 }) {
-  const { state } = useAppContext();
-  const tokens = useThemeTokens(state.settings.darkMode);
-  const darkMode = state.settings.darkMode;
+  const tokens = useThemeTokens();
 
   return (
     <Modal transparent animationType="fade" visible={visible} onRequestClose={onClose}>
-      <View style={styles.overlay}>
+      <View style={[styles.overlay, { backgroundColor: tokens.colors.scrim }]}>
         <Pressable style={styles.scrim} onPress={onClose} />
-        <View style={styles.centerWrap} pointerEvents="box-none">
+        <View style={[styles.centerWrap, { padding: tokens.spacing.xl }]} pointerEvents="box-none">
           <View
             style={[
               styles.card,
+              tokens.elevation.shadow,
               {
-                backgroundColor: darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest,
-                borderColor: tokens.colors.outlineVariant,
-                borderRadius: tokens.radius.lg,
+                backgroundColor: tokens.colors.surface,
+                borderColor: tokens.colors.line,
+                borderRadius: tokens.radius.card,
               },
             ]}
           >
             <ScrollView
               bounces={false}
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.scrollContent}
+              contentContainerStyle={{
+                padding: tokens.spacing.lg,
+                gap: tokens.spacing.md,
+              }}
             >
               {children}
             </ScrollView>
@@ -47,7 +48,6 @@ export function CenteredModal({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(11, 15, 14, 0.48)",
   },
   scrim: {
     ...StyleSheet.absoluteFillObject,
@@ -56,7 +56,6 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    padding: 24,
   },
   card: {
     width: "100%",
@@ -64,9 +63,5 @@ const styles = StyleSheet.create({
     maxHeight: "82%",
     borderWidth: 1,
     overflow: "hidden",
-  },
-  scrollContent: {
-    padding: 18,
-    gap: 14,
   },
 });
