@@ -43,7 +43,6 @@ export function MonthlyListSubView({
   const currentMonthKey = getMonthKey();
   const isFutureMonth = state.monthKey > currentMonthKey;
   const isPastMonth = state.monthKey < currentMonthKey;
-  const summarySubtitle = isFutureMonth ? "Future month preview" : "Month totals";
   const totalWorkedValue = isFutureMonth ? EMPTY_VALUE : formatCompactDuration(totals.workedSec);
   const daysPresentValue = isFutureMonth ? EMPTY_VALUE : `${totals.presentDays} day${totals.presentDays === 1 ? "" : "s"}`;
   const monthNetValue = isFutureMonth ? EMPTY_VALUE : formatSignedDuration(netSec);
@@ -123,11 +122,6 @@ export function MonthlyListSubView({
           },
         ]}
       >
-        <View style={styles.headerBlock}>
-          <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>Report Summary</Text>
-          <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>{summarySubtitle}</Text>
-        </View>
-
         {daysNeedingPrimary.length > 0 ? (
           <View
             style={[
@@ -143,7 +137,7 @@ export function MonthlyListSubView({
               Primary session needed
             </Text>
             <Text style={[tokens.typography.bodySm, { color: tokens.colors.onErrorContainer }]}>
-              {daysNeedingPrimary.length} day{daysNeedingPrimary.length === 1 ? "" : "s"} in this month need a primary session. Until that is set, totals can look incomplete.
+              {daysNeedingPrimary.length} day{daysNeedingPrimary.length === 1 ? "" : "s"} need a primary session before totals are final.
             </Text>
           </View>
         ) : null}
@@ -163,70 +157,55 @@ export function MonthlyListSubView({
               Leave count conflict
             </Text>
             <Text style={[tokens.typography.bodySm, { color: tokens.colors.onWarningContainer }]}>
-              Annual leave settings are below the leave already used. Update the leave counts to resolve this.
+              Annual leave allowance is lower than the leave already used.
             </Text>
           </View>
         ) : null}
 
-        <View style={styles.statsGrid}>
-          <View
-            style={[
-              styles.statCard,
-              { backgroundColor: cardBg, borderColor: tokens.colors.outlineVariant, borderRadius: tokens.radius.card },
-            ]}
-          >
-            <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Total worked</Text>
-            <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>{totalWorkedValue}</Text>
+        <View
+          style={[
+            styles.summaryTable,
+            {
+              backgroundColor: cardBg,
+              borderColor: tokens.colors.outlineVariant,
+              borderRadius: tokens.radius.card,
+            },
+          ]}
+        >
+          <View style={styles.summaryRow}>
+            <View style={[styles.summaryCell, { borderRightColor: tokens.colors.outlineVariant }]}>
+              <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Total worked</Text>
+              <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>{totalWorkedValue}</Text>
+            </View>
+            <View style={styles.summaryCell}>
+              <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Days present</Text>
+              <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>{daysPresentValue}</Text>
+            </View>
           </View>
-          <View
-            style={[
-              styles.statCard,
-              { backgroundColor: cardBg, borderColor: tokens.colors.outlineVariant, borderRadius: tokens.radius.card },
-            ]}
-          >
-            <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Days present</Text>
-            <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>{daysPresentValue}</Text>
-          </View>
-          <View
-            style={[
-              styles.statCard,
-              {
-                backgroundColor: cardBg,
-                borderColor: isFutureMonth
-                  ? tokens.colors.outlineVariant
-                  : netSec >= 0
-                    ? tokens.colors.success
-                    : tokens.colors.warning,
-                borderRadius: tokens.radius.card,
-              },
-            ]}
-          >
-            <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Month net balance</Text>
-            <Text
-              style={[
-                tokens.typography.monoMd,
-                {
-                  color: isFutureMonth
-                    ? tokens.colors.onSurface
-                    : netSec >= 0
-                      ? tokens.colors.success
-                      : tokens.colors.warning,
-                },
-              ]}
-            >
-              {monthNetValue}
-            </Text>
-          </View>
-          <View
-            style={[
-              styles.statCard,
-              { backgroundColor: cardBg, borderColor: tokens.colors.outlineVariant, borderRadius: tokens.radius.card },
-            ]}
-          >
-            <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Loss of pay</Text>
-            <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>
-              {isFutureMonth ? EMPTY_VALUE : `${lossOfPayCount} day${lossOfPayCount === 1 ? "" : "s"}`}
-            </Text>
+          <View style={[styles.summaryRow, { borderTopWidth: 1, borderTopColor: tokens.colors.outlineVariant }]}>
+            <View style={[styles.summaryCell, { borderRightColor: tokens.colors.outlineVariant }]}>
+              <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Net balance</Text>
+              <Text
+                style={[
+                  tokens.typography.monoMd,
+                  {
+                    color: isFutureMonth
+                      ? tokens.colors.onSurface
+                      : netSec >= 0
+                        ? tokens.colors.success
+                        : tokens.colors.warning,
+                  },
+                ]}
+              >
+                {monthNetValue}
+              </Text>
+            </View>
+            <View style={styles.summaryCell}>
+              <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Loss of pay</Text>
+              <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>
+                {isFutureMonth ? EMPTY_VALUE : `${lossOfPayCount} day${lossOfPayCount === 1 ? "" : "s"}`}
+              </Text>
+            </View>
           </View>
         </View>
 
@@ -242,7 +221,7 @@ export function MonthlyListSubView({
           ]}
         >
           <View style={styles.leaveCardBody}>
-            <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>Leave Indicator</Text>
+            <Text style={[tokens.typography.label, { color: tokens.colors.onSurface }]}>Leave Balance</Text>
             {isPastMonth ? (
               <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
                 {formatLeaveAmount(monthCasualTaken)} Casual taken · {formatLeaveAmount(monthSickTaken)} Sick taken
@@ -253,15 +232,12 @@ export function MonthlyListSubView({
               </Text>
             )}
           </View>
-          <Feather name="chevron-right" size={20} color={tokens.colors.outline} />
+          <Feather name="chevron-right" size={18} color={tokens.colors.outline} />
         </Pressable>
 
-        <View style={styles.headerBlock}>
-          <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>Daily Sessions</Text>
-          <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
-            Punch, break, and balance details
-          </Text>
-        </View>
+        <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface, marginTop: 4 }]}>
+          Daily Sessions
+        </Text>
 
         {visibleDays.length === 0 ? (
           <View
@@ -275,7 +251,7 @@ export function MonthlyListSubView({
             ]}
           >
             <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
-              No sessions found for this month.
+              No sessions logged for this month.
             </Text>
           </View>
         ) : (
@@ -301,31 +277,25 @@ export function MonthlyListSubView({
                     : tokens.colors.onSurfaceVariant;
 
             return (
-              <View
-                key={day.date}
-                style={[
-                  styles.dayBlock,
-                  {
-                    backgroundColor: cardBg,
-                    borderColor: tokens.colors.outlineVariant,
-                    borderRadius: tokens.radius.card,
-                  },
-                ]}
-              >
+              <View key={day.date} style={styles.dayGroup}>
                 <View style={styles.dayHeader}>
-                  <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>
-                    {formatDateLabel(day.date)}
-                  </Text>
+                  <View>
+                    <Text style={[tokens.typography.label, { color: tokens.colors.onSurface }]}>
+                      {formatDateLabel(day.date)}
+                    </Text>
+                    <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
+                      {formatCompactDuration(day.totalWorkingHoursSec)} worked · {formatCompactDuration(day.monthRunningTotalSec)} running
+                    </Text>
+                  </View>
                   <Text style={[tokens.typography.badge, { color: dayStatusColor }]}>{dayStatus}</Text>
                 </View>
-                <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
-                  Worked {formatCompactDuration(day.totalWorkingHoursSec)} · Running {formatCompactDuration(day.monthRunningTotalSec)}
-                </Text>
+
                 {day.sessions.length > 0 && !day.primarySession ? (
                   <Text style={[tokens.typography.badge, { color: tokens.colors.danger }]}>
-                    No Primary. Choose the main session for this day.
+                    No Primary — select the main session for this day.
                   </Text>
                 ) : null}
+
                 {day.sessions.map((session) => (
                   <SessionCard
                     key={session.id}
@@ -346,7 +316,7 @@ export function MonthlyListSubView({
       </Animated.View>
 
       <CenteredModal visible={leaveModalVisible} onClose={() => setLeaveModalVisible(false)}>
-        <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>Leave Indicator</Text>
+        <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>Leave Allowance</Text>
         <View
           style={[
             styles.modalSummaryCard,
@@ -379,7 +349,7 @@ export function MonthlyListSubView({
           </Text>
           {hasLeaveConflict ? (
             <Text style={[tokens.typography.bodySm, { color: tokens.colors.onWarningContainer }]}>
-              Increase the annual leave counts to match the leave already used.
+              Increase annual counts to cover leave already used.
             </Text>
           ) : null}
         </View>
@@ -420,8 +390,8 @@ export function MonthlyListSubView({
           />
         </View>
         <View style={styles.modalFooter}>
-          <PunchButton label="Close" variant="secondary" onPress={() => setLeaveModalVisible(false)} />
-          <PunchButton label="Save" onPress={() => void handleSaveLeaveSettings()} />
+          <PunchButton label="Cancel" variant="secondary" onPress={() => setLeaveModalVisible(false)} />
+          <PunchButton label="Save Changes" onPress={() => void handleSaveLeaveSettings()} />
         </View>
       </CenteredModal>
     </View>
@@ -435,30 +405,31 @@ const styles = StyleSheet.create({
   animatedWrap: {
     gap: 12,
   },
-  headerBlock: {
-    gap: 2,
-  },
   warningCard: {
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 3,
   },
-  statsGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    justifyContent: "space-between",
-  },
-  statCard: {
-    width: "48.5%",
+  summaryTable: {
     borderWidth: 1,
-    padding: 12,
+    overflow: "hidden",
+  },
+  summaryRow: {
+    flexDirection: "row",
+  },
+  summaryCell: {
+    flex: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     gap: 4,
+    borderRightWidth: 1,
+    borderRightColor: "transparent",
   },
   leaveCard: {
     borderWidth: 1,
-    padding: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -472,16 +443,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 16,
   },
-  dayBlock: {
-    borderWidth: 1,
-    padding: 12,
+  dayGroup: {
     gap: 8,
+    paddingTop: 4,
   },
   dayHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: 8,
+    paddingHorizontal: 2,
   },
   modalFieldGroup: {
     gap: 6,

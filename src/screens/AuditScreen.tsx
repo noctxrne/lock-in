@@ -18,9 +18,9 @@ export function AuditScreen() {
         ListHeaderComponent={
           <View style={styles.listHeader}>
             <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
-              Local SQLite activity log
+              Activity log
             </Text>
-            <Text style={[tokens.typography.monoSm, { color: tokens.colors.onSurfaceVariant }]}>
+            <Text style={[tokens.typography.monoSm, { color: tokens.colors.outline }]}>
               {state.auditLogs.length} event{state.auditLogs.length === 1 ? "" : "s"}
             </Text>
           </View>
@@ -36,8 +36,8 @@ export function AuditScreen() {
               },
             ]}
           >
-            <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
-              No audit events recorded yet.
+            <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant, textAlign: "center" }]}>
+              Activity appears here as you punch in, take breaks, and edit sessions.
             </Text>
           </View>
         }
@@ -58,7 +58,7 @@ const styles = StyleSheet.create({
   },
   listContent: {
     padding: 16,
-    gap: 12,
+    gap: 10,
     paddingBottom: 32,
   },
   listHeader: {
@@ -69,7 +69,7 @@ const styles = StyleSheet.create({
   },
   emptyCard: {
     borderWidth: 1,
-    padding: 16,
+    padding: 20,
     alignItems: "center",
   },
 });

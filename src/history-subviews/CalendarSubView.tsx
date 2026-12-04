@@ -83,7 +83,7 @@ export function CalendarSubView({
             <View style={styles.noteStripLeft}>
               <Feather
                 name="bookmark"
-                size={17}
+                size={16}
                 color={tokens.colors.primary}
                 style={styles.noteStripIcon}
               />
@@ -99,7 +99,7 @@ export function CalendarSubView({
                 ]}
                 numberOfLines={3}
               >
-                {selectedNote.trim() ? selectedNote : "No note saved for this day yet"}
+                {selectedNote.trim() ? selectedNote : "No note for this date"}
               </Text>
             </View>
             <Pressable
@@ -114,7 +114,7 @@ export function CalendarSubView({
               ]}
             >
               <Text style={[tokens.typography.badge, { color: tokens.colors.onSurface }]}>
-                {selectedNote.trim() ? "View Note" : "Add Note"}
+                {selectedNote.trim() ? "Edit Note" : "Add Note"}
               </Text>
             </Pressable>
           </View>
@@ -147,10 +147,10 @@ export function CalendarSubView({
                 ]}
               >
                 <Text style={[tokens.typography.badge, { color: tokens.colors.onErrorContainer, fontSize: 13 }]}>
-                  No Primary
+                  Primary session missing
                 </Text>
                 <Text style={[tokens.typography.bodySm, { color: tokens.colors.onErrorContainer }]}>
-                  Pick the main session for this day so work hours, credit, and shortage stay correct.
+                  Select one session as primary so totals and balance remain accurate.
                 </Text>
               </View>
             ) : null}
@@ -182,7 +182,7 @@ export function CalendarSubView({
                 ]}
               >
                 <Text style={[tokens.typography.bodySm, { color: tokens.colors.onLeaveContainer, fontWeight: "600" }]}>
-                  Marked as {getLeaveTypeLabel(selectedSummary.paidLeaveType ?? "paid").toLowerCase()}.
+                  {getLeaveTypeLabel(selectedSummary.paidLeaveType ?? "paid")}
                 </Text>
               </View>
             ) : null}
@@ -203,93 +203,48 @@ export function CalendarSubView({
           </View>
         ) : null}
 
-        <View
-          style={[
-            styles.legendCard,
-            {
-              backgroundColor: cardBg,
-              borderColor: tokens.colors.outlineVariant,
-              borderRadius: tokens.radius.card,
-            },
-          ]}
-        >
-          <Text style={[tokens.typography.badge, styles.legendTitle, { color: tokens.colors.outline }]}>
-            Legend
-          </Text>
+        <View style={[styles.legendSection, { borderTopColor: tokens.colors.outlineVariant }]}>
+          <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Legend</Text>
           <View style={styles.legendGrid}>
             <View style={styles.legendItem}>
-              <View style={[styles.legendBar, { backgroundColor: tokens.colors.success }]} />
-              <View style={styles.legendCopy}>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>Target Met / +OT</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>completed or overtime</Text>
-              </View>
+              <View style={[styles.legendDot, { backgroundColor: tokens.colors.success }]} />
+              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>TM / +OT</Text>
             </View>
             <View style={styles.legendItem}>
-              <View style={[styles.legendBar, { backgroundColor: tokens.colors.accent }]} />
-              <View style={styles.legendCopy}>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>Live</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>active session</Text>
-              </View>
+              <View style={[styles.legendDot, { backgroundColor: tokens.colors.accent }]} />
+              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>Live</Text>
             </View>
             <View style={styles.legendItem}>
-              <View style={[styles.legendBar, { backgroundColor: tokens.colors.warning }]} />
-              <View style={styles.legendCopy}>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>Shortfall (-SF)</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>hours missing</Text>
-              </View>
+              <View style={[styles.legendDot, { backgroundColor: tokens.colors.warning }]} />
+              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>Shortfall (-SF)</Text>
             </View>
             <View style={styles.legendItem}>
-              <View style={[styles.legendBar, { backgroundColor: getLeaveTypeColor("casual") }]} />
-              <View style={styles.legendCopy}>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>Casual Leave</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>1 casual leave</Text>
-              </View>
+              <View style={[styles.legendDot, { backgroundColor: getLeaveTypeColor("casual") }]} />
+              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>Casual (CL)</Text>
             </View>
             <View style={styles.legendItem}>
-              <View style={[styles.legendBar, { backgroundColor: getLeaveTypeColor("sick") }]} />
-              <View style={styles.legendCopy}>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>Sick Leave</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>1 sick leave</Text>
-              </View>
+              <View style={[styles.legendDot, { backgroundColor: getLeaveTypeColor("sick") }]} />
+              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>Sick (SL)</Text>
             </View>
             <View style={styles.legendItem}>
-              <View style={[styles.legendBar, { backgroundColor: getLeaveTypeColor("half_day") }]} />
-              <View style={styles.legendCopy}>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>Half Day</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>half required hours</Text>
-              </View>
+              <View style={[styles.legendDot, { backgroundColor: getLeaveTypeColor("half_day") }]} />
+              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>Half Day (HD)</Text>
             </View>
             <View style={styles.legendItem}>
-              <View style={[styles.legendBar, { backgroundColor: getLeaveTypeColor("paid") }]} />
-              <View style={styles.legendCopy}>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>Paid Leave</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>holiday leave</Text>
-              </View>
+              <View style={[styles.legendDot, { backgroundColor: getLeaveTypeColor("paid") }]} />
+              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>Paid Leave (PL)</Text>
             </View>
             <View style={styles.legendItem}>
-              <View style={[styles.legendBar, { backgroundColor: getLeaveTypeColor("lop") }]} />
-              <View style={styles.legendCopy}>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>Loss of Pay</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>leave without pay</Text>
-              </View>
+              <View style={[styles.legendDot, { backgroundColor: getLeaveTypeColor("lop") }]} />
+              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>Loss of Pay (LOP)</Text>
             </View>
             <View style={styles.legendItem}>
-              <View style={styles.legendNatureWrap}>
-                <Image source={noteMarkerIcon} style={styles.legendNatureIcon} resizeMode="contain" />
-              </View>
-              <View style={styles.legendCopy}>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>Note</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>saved on that day</Text>
-              </View>
+              <Image source={noteMarkerIcon} style={styles.legendIcon} resizeMode="contain" />
+              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>Note</Text>
             </View>
             <View style={styles.legendItem}>
-              <View style={styles.legendNatureWrap}>
-                <Image source={sessionNonPrimaryIcon} style={styles.legendNatureIcon} resizeMode="contain" />
-              </View>
-              <View style={styles.legendCopy}>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>No Primary</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>review the day</Text>
-              </View>
+              <Image source={sessionNonPrimaryIcon} style={styles.legendIcon} resizeMode="contain" />
+              <Text style={[styles.legendLabel, { color: tokens.colors.onSurfaceVariant }]}>No Primary</Text>
             </View>
           </View>
         </View>
@@ -355,51 +310,33 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderWidth: 1,
   },
-  legendCard: {
-    borderWidth: 1,
-    padding: 12,
+  legendSection: {
+    borderTopWidth: 1,
+    paddingTop: 12,
     gap: 8,
-  },
-  legendTitle: {
-    textTransform: "uppercase",
-    letterSpacing: 0.7,
   },
   legendGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    justifyContent: "space-between",
-    rowGap: 8,
-    columnGap: 8,
+    rowGap: 6,
+    columnGap: 14,
   },
   legendItem: {
-    width: "48%",
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 6,
   },
-  legendCopy: {
-    flex: 1,
-  },
-  legendItemTitle: {
-    fontSize: 12,
-    fontWeight: "600",
-    lineHeight: 15,
-  },
-  legendItemSubtitle: {
-    fontSize: 10,
-    lineHeight: 13,
-  },
-  legendBar: {
-    width: 14,
-    height: 4,
+  legendDot: {
+    width: 8,
+    height: 8,
     borderRadius: 999,
   },
-  legendNatureWrap: {
-    width: 14,
-    alignItems: "center",
+  legendIcon: {
+    width: 10,
+    height: 10,
   },
-  legendNatureIcon: {
-    width: 11,
-    height: 11,
+  legendLabel: {
+    fontSize: 11.5,
+    fontWeight: "500",
   },
 });

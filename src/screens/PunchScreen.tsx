@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Feather } from "@expo/vector-icons";
-import { Alert, Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  AccessibilityInfo,
+  Alert,
+  Animated,
+  Easing,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { Badge } from "@/components/Badge";
 import { PunchButton } from "@/components/PunchButton";
 import { Screen } from "@/components/Screen";
@@ -33,6 +44,7 @@ export function PunchScreen() {
   const [showRequiredPunchOut, setShowRequiredPunchOut] = useState(false);
   const [viewportHeight, setViewportHeight] = useState(0);
   const [topBlockHeight, setTopBlockHeight] = useState(0);
+  const [reduceMotion, setReduceMotion] = useState(false);
   const heroTranslateY = useRef(new Animated.Value(0)).current;
   const activeDetailsOpacity = useRef(new Animated.Value(active ? 1 : 0)).current;
   const hasPositionedRef = useRef(false);
@@ -55,6 +67,10 @@ export function PunchScreen() {
   }, []);
 
   useEffect(() => {
+    void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
+  }, []);
+
+  useEffect(() => {
     if (!viewportHeight || !topBlockHeight) {
       return;
     }
@@ -62,7 +78,7 @@ export function PunchScreen() {
     const centeredOffset = Math.max(0, (viewportHeight - topBlockHeight - 40) / 2);
     const targetY = active ? 0 : centeredOffset;
 
-    if (!hasPositionedRef.current) {
+    if (!hasPositionedRef.current || reduceMotion) {
       hasPositionedRef.current = true;
       heroTranslateY.setValue(targetY);
       activeDetailsOpacity.setValue(active ? 1 : 0);
@@ -70,20 +86,20 @@ export function PunchScreen() {
     }
 
     Animated.parallel([
-      Animated.spring(heroTranslateY, {
+      Animated.timing(heroTranslateY, {
         toValue: targetY,
-        useNativeDriver: true,
-        tension: 65,
-        friction: 11,
-      }),
-      Animated.timing(activeDetailsOpacity, {
-        toValue: active ? 1 : 0,
         duration: 240,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
+      Animated.timing(activeDetailsOpacity, {
+        toValue: active ? 1 : 0,
+        duration: 200,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
     ]).start();
-  }, [active, activeDetailsOpacity, heroTranslateY, topBlockHeight, viewportHeight]);
+  }, [active, activeDetailsOpacity, heroTranslateY, reduceMotion, topBlockHeight, viewportHeight]);
 
   const elapsedSec = active?.punch_in
     ? Math.max(0, Math.floor((now.getTime() - parseLocalDateTime(active.punch_in).getTime()) / 1000))
@@ -144,117 +160,103 @@ export function PunchScreen() {
             }}
           >
             <View style={styles.heroCenter}>
-              <Text style={[tokens.typography.badge, styles.heroDate, { color: tokens.colors.onSurfaceVariant }]}>
+              <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
                 {formatFullDate(now)}
               </Text>
               <Text style={[tokens.typography.heroClock, { color: tokens.colors.onSurface }]}>
                 {formatClock(now)}
               </Text>
+              {!active ? (
+                <Text style={[tokens.typography.bodySm, { color: tokens.colors.outline }]}>
+                  {formatCompactDuration(targetWorkSec)} daily target · {state.settings.workStartTime}–{state.settings.workEndTime}
+                </Text>
+              ) : null}
             </View>
 
-            <View
-              style={[
-                styles.card,
-                {
-                  backgroundColor: cardBg,
-                  borderColor: active ? tokens.colors.accent : tokens.colors.outlineVariant,
-                  borderRadius: tokens.radius.card,
-                },
-              ]}
-            >
-              <View style={styles.cardHeader}>
-                <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>
-                  {active ? "Active Session" : "Session Status"}
-                </Text>
-                {active ? (
+            {active ? (
+              <View
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: cardBg,
+                    borderColor: tokens.colors.outlineVariant,
+                    borderRadius: tokens.radius.card,
+                  },
+                ]}
+              >
+                <View style={styles.cardHeader}>
+                  <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>
+                    Current Session
+                  </Text>
                   <Badge
                     label={isOnBreak ? "On Break" : "Live"}
                     tone={isOnBreak ? "warning" : "accent"}
                     dot
                   />
-                ) : (
-                  <Badge label="Idle" tone="default" />
-                )}
-              </View>
+                </View>
 
-              <View style={styles.timerRow}>
-                <Text style={[tokens.typography.timer, { color: tokens.colors.onSurface }]}>
-                  {formatDuration(elapsedSec)}
-                </Text>
-                <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
-                  Target {formatCompactDuration(targetWorkSec)}
-                </Text>
-              </View>
+                <View style={styles.timerRow}>
+                  <Text style={[tokens.typography.timer, { color: tokens.colors.onSurface }]}>
+                    {formatDuration(elapsedSec)}
+                  </Text>
+                  <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
+                    Target {formatCompactDuration(targetWorkSec)}
+                  </Text>
+                </View>
 
-              {active ? (
-                <>
-                  <View style={[styles.metaGrid, { borderTopColor: tokens.colors.outlineVariant }]}>
-                    <View style={styles.metaCell}>
-                      <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Punched in at</Text>
-                      <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>
-                        {formatTime(active.punch_in)}
-                      </Text>
-                    </View>
-                    <View style={styles.metaCell}>
-                      <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Breaks taken</Text>
-                      <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>
-                        {breakCount} ({formatCompactDuration(breakDurationSec)})
-                      </Text>
-                    </View>
+                <View style={[styles.metaGrid, { borderTopColor: tokens.colors.outlineVariant }]}>
+                  <View style={styles.metaCell}>
+                    <Text style={[tokens.typography.bodySm, { color: tokens.colors.outline }]}>Punched in</Text>
+                    <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>
+                      {formatTime(active.punch_in)}
+                    </Text>
                   </View>
+                  <View style={styles.metaCell}>
+                    <Text style={[tokens.typography.bodySm, { color: tokens.colors.outline }]}>Breaks</Text>
+                    <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>
+                      {breakCount} ({formatCompactDuration(breakDurationSec)})
+                    </Text>
+                  </View>
+                </View>
 
-                  {requiredPunchOutIso ? (
-                    <View style={styles.requiredOutWrap}>
-                      <Pressable
-                        onPress={() => setShowRequiredPunchOut((current) => !current)}
+                {requiredPunchOutIso ? (
+                  <View style={styles.requiredOutWrap}>
+                    <Pressable
+                      onPress={() => setShowRequiredPunchOut((current) => !current)}
+                      style={styles.inlineToggle}
+                    >
+                      <Text style={[tokens.typography.badge, { color: tokens.colors.primary }]}>
+                        {showRequiredPunchOut ? "Hide required punch-out" : "Show required punch-out"}
+                      </Text>
+                      <Feather
+                        name={showRequiredPunchOut ? "chevron-up" : "chevron-down"}
+                        size={15}
+                        color={tokens.colors.primary}
+                      />
+                    </Pressable>
+
+                    {showRequiredPunchOut ? (
+                      <View
                         style={[
-                          styles.toggleButton,
+                          styles.requiredOutReveal,
                           {
-                            backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
-                            borderColor: tokens.colors.outlineVariant,
+                            backgroundColor: tokens.colors.secondaryContainer,
                             borderRadius: tokens.radius.sm,
                           },
                         ]}
                       >
-                        <Text style={[tokens.typography.badge, { color: tokens.colors.onSurfaceVariant }]}>
-                          {showRequiredPunchOut ? "Hide required punch-out" : "Show required punch-out"}
+                        <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSecondaryContainer }]}>
+                          Required punch-out
                         </Text>
-                        <Feather
-                          name={showRequiredPunchOut ? "chevron-up" : "chevron-down"}
-                          size={16}
-                          color={tokens.colors.onSurfaceVariant}
-                        />
-                      </Pressable>
-
-                      {showRequiredPunchOut ? (
-                        <View
-                          style={[
-                            styles.requiredOutReveal,
-                            {
-                              backgroundColor: tokens.colors.secondaryContainer,
-                              borderRadius: tokens.radius.sm,
-                            },
-                          ]}
-                        >
-                          <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSecondaryContainer }]}>
-                            Required punch-out
-                          </Text>
-                          <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSecondaryContainer }]}>
-                            {formatTime(requiredPunchOutIso)}
-                          </Text>
-                        </View>
-                      ) : null}
-                    </View>
-                  ) : null}
-                </>
-              ) : (
-                <View style={[styles.idleFooter, { borderTopColor: tokens.colors.outlineVariant }]}>
-                  <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
-                    No active session. Tap Punch In when you start work.
-                  </Text>
-                </View>
-              )}
-            </View>
+                        <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSecondaryContainer }]}>
+                          {formatTime(requiredPunchOutIso)}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
 
             {!active ? (
               <View style={styles.singleActionWrap}>
@@ -278,12 +280,12 @@ export function PunchScreen() {
                 <View style={styles.cardHeader}>
                   <View style={styles.breakTitleWrap}>
                     <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>
-                      Break Buffer
+                      Break Allowance
                     </Text>
                     <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
                       {isOnBreak
-                        ? "Timer is running while you are on break"
-                        : `${Math.round(breakAllowanceSec / 60)}m daily allowance`}
+                        ? "Break timer running"
+                        : `${Math.round(breakAllowanceSec / 60)}m daily buffer`}
                     </Text>
                   </View>
                   <Text
@@ -305,12 +307,7 @@ export function PunchScreen() {
                   </Text>
                 </View>
 
-                <View
-                  style={[
-                    styles.progressTrack,
-                    { backgroundColor: tokens.colors.surfaceHigh },
-                  ]}
-                >
+                <View style={[styles.progressTrack, { backgroundColor: tokens.colors.surfaceHigh }]}>
                   {lateSegmentSec > 0 ? (
                     <View
                       style={[
@@ -346,38 +343,23 @@ export function PunchScreen() {
                   ) : null}
                 </View>
 
-                <View style={styles.legendGrid}>
-                  <View
-                    style={[
-                      styles.legendTile,
-                      { backgroundColor: tokens.colors.warningContainer, borderRadius: tokens.radius.sm },
-                    ]}
-                  >
-                    <Text style={[tokens.typography.badge, { color: tokens.colors.onWarningContainer }]}>Late</Text>
-                    <Text style={[tokens.typography.monoSm, { color: tokens.colors.onWarningContainer }]}>
-                      {formatCompactDuration(lateArrivalSec)}
+                <View style={styles.legendRow}>
+                  <View style={styles.legendItem}>
+                    <View style={[styles.legendDot, { backgroundColor: tokens.colors.warning }]} />
+                    <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
+                      Late {formatCompactDuration(lateArrivalSec)}
                     </Text>
                   </View>
-                  <View
-                    style={[
-                      styles.legendTile,
-                      { backgroundColor: tokens.colors.accentContainer, borderRadius: tokens.radius.sm },
-                    ]}
-                  >
-                    <Text style={[tokens.typography.badge, { color: tokens.colors.onAccentContainer }]}>Break</Text>
-                    <Text style={[tokens.typography.monoSm, { color: tokens.colors.onAccentContainer }]}>
-                      {formatCompactDuration(breakDurationSec)}
+                  <View style={styles.legendItem}>
+                    <View style={[styles.legendDot, { backgroundColor: tokens.colors.accent }]} />
+                    <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
+                      Break {formatCompactDuration(breakDurationSec)}
                     </Text>
                   </View>
-                  <View
-                    style={[
-                      styles.legendTile,
-                      { backgroundColor: tokens.colors.successContainer, borderRadius: tokens.radius.sm },
-                    ]}
-                  >
-                    <Text style={[tokens.typography.badge, { color: tokens.colors.onSuccessContainer }]}>Left</Text>
-                    <Text style={[tokens.typography.monoSm, { color: tokens.colors.onSuccessContainer }]}>
-                      {formatCompactDuration(breakRemainingSec)}
+                  <View style={styles.legendItem}>
+                    <View style={[styles.legendDot, { backgroundColor: tokens.colors.success }]} />
+                    <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
+                      Left {formatCompactDuration(breakRemainingSec)}
                     </Text>
                   </View>
                 </View>
@@ -390,7 +372,7 @@ export function PunchScreen() {
                     ]}
                   >
                     <Text style={[tokens.typography.badge, { color: tokens.colors.onErrorContainer }]}>
-                      Exceeded break allowance by {formatDuration(exceededBreakSec)}
+                      Exceeded by {formatDuration(exceededBreakSec)}
                     </Text>
                   </View>
                 ) : null}
@@ -439,23 +421,19 @@ const styles = StyleSheet.create({
   screenContent: {
     flexGrow: 1,
     padding: 16,
-    gap: 16,
+    gap: 14,
     paddingBottom: 32,
   },
   heroGroup: {
     gap: 16,
   },
   activeSection: {
-    gap: 16,
+    gap: 14,
   },
   heroCenter: {
     alignItems: "center",
     gap: 4,
     paddingVertical: 4,
-  },
-  heroDate: {
-    textTransform: "uppercase",
-    letterSpacing: 0.8,
   },
   card: {
     borderWidth: 1,
@@ -484,20 +462,15 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 2,
   },
-  idleFooter: {
-    paddingTop: 10,
-    borderTopWidth: 1,
-  },
   requiredOutWrap: {
     gap: 8,
   },
-  toggleButton: {
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderWidth: 1,
+  inlineToggle: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
+    gap: 4,
+    alignSelf: "flex-start",
+    paddingVertical: 2,
   },
   requiredOutReveal: {
     paddingVertical: 8,
@@ -511,7 +484,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   progressTrack: {
-    height: 12,
+    height: 10,
     borderRadius: 999,
     overflow: "hidden",
     flexDirection: "row",
@@ -520,16 +493,21 @@ const styles = StyleSheet.create({
   progressSegment: {
     height: "100%",
   },
-  legendGrid: {
+  legendRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
     gap: 8,
   },
-  legendTile: {
-    flex: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
+  legendItem: {
+    flexDirection: "row",
     alignItems: "center",
-    gap: 2,
+    gap: 6,
+  },
+  legendDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 999,
   },
   exceededBanner: {
     paddingHorizontal: 10,
@@ -549,10 +527,12 @@ const styles = StyleSheet.create({
   },
   actions: {
     flexDirection: "row",
-    gap: 12,
+    gap: 10,
   },
   singleActionWrap: {
     flexDirection: "row",
+    maxWidth: 260,
     width: "100%",
+    alignSelf: "center",
   },
 });
