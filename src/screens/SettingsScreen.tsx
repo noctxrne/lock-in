@@ -1,6 +1,6 @@
 import { Feather } from "@expo/vector-icons";
-import { useState } from "react";
-import { Alert, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Alert, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
@@ -27,11 +27,24 @@ function SettingRow({
 }) {
   const { state } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
+  const darkMode = state.settings.darkMode;
+
   return (
-    <View style={[styles.row, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.border }]}>
+    <View
+      style={[
+        styles.row,
+        {
+          backgroundColor: darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest,
+          borderColor: error ? tokens.colors.danger : tokens.colors.outlineVariant,
+          borderRadius: tokens.radius.card,
+        },
+      ]}
+    >
       <View style={styles.labelRow}>
-        <Feather name={icon} size={15} color={tokens.colors.text.secondary} />
-        <Text style={{ color: tokens.colors.text.primary, fontWeight: "600" }}>{label}</Text>
+        <Feather name={icon} size={14} color={tokens.colors.outline} />
+        <Text style={[tokens.typography.badge, { color: tokens.colors.outline, flex: 1 }]} numberOfLines={1}>
+          {label}
+        </Text>
       </View>
       {children}
       {error ? <Text style={[styles.errorText, { color: tokens.colors.danger }]}>{error}</Text> : null}
@@ -71,6 +84,7 @@ export function SettingsScreen() {
   const { settings, saveSettings, updateSetting } = useSettings();
   const { state, pushToast, refreshAll } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
+  const darkMode = state.settings.darkMode;
   const [infoTapCount, setInfoTapCount] = useState(0);
   const [dataTransferVisible, setDataTransferVisible] = useState(false);
   const [draft, setDraft] = useState(settings);
@@ -81,6 +95,17 @@ export function SettingsScreen() {
     annualCasualLeaveCount: String(settings.annualCasualLeaveCount),
     annualSickLeaveCount: String(settings.annualSickLeaveCount),
   });
+
+  useEffect(() => {
+    setDraft(settings);
+    setRawValues({
+      requiredWorkHours: String(settings.requiredWorkHours),
+      breakAllowanceMinutes: String(settings.breakAllowanceMinutes),
+      breakWarningThresholdMinutes: String(settings.breakWarningThresholdMinutes),
+      annualCasualLeaveCount: String(settings.annualCasualLeaveCount),
+      annualSickLeaveCount: String(settings.annualSickLeaveCount),
+    });
+  }, [settings]);
 
   const isDirty = JSON.stringify(draft) !== JSON.stringify(settings);
   const errors: Record<string, string> = {};
@@ -127,7 +152,6 @@ export function SettingsScreen() {
     errors.workEndTime = "End time must be later than start time.";
   }
   const hasErrors = Object.keys(errors).length > 0;
-  const infoTextColor = state.settings.darkMode ? tokens.colors.text.secondary : tokens.colors.text.primary;
   const casualUsed = state.reportSummary?.casualLeaveUsed ?? 0;
   const sickUsed = state.reportSummary?.sickLeaveUsed ?? 0;
   const hasLeaveConflict = draft.annualCasualLeaveCount < casualUsed || draft.annualSickLeaveCount < sickUsed;
@@ -194,38 +218,67 @@ export function SettingsScreen() {
     );
   };
 
+  const cardBg = darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest;
+  const inputBg = darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow;
+  const switchTrack = { false: tokens.colors.surfaceHigh, true: tokens.colors.primary };
+
   return (
-    <Screen>
-      <SectionHeader icon="briefcase" title="Work Setup" subtitle="Update values, then save them together" />
+    <Screen title="Settings" contentStyle={styles.screenContent}>
+      <SectionHeader
+        icon="briefcase"
+        title="Work Setup"
+        subtitle="Shift schedule, break limits, and annual leave"
+      />
+
       <View style={styles.grid}>
         <View style={styles.half}>
-          <SettingRow label="Work Start Time" icon="play-circle" error={errors.workStartTime}>
+          <SettingRow label="Work Start" icon="play-circle" error={errors.workStartTime}>
             <TextInput
               value={draft.workStartTime}
               onChangeText={(value) => setDraft((current) => ({ ...current, workStartTime: value }))}
               onEndEditing={() => setDraft((current) => ({ ...current, workStartTime: normalizeFlexibleTime(current.workStartTime) }))}
               placeholder="09:00"
-              placeholderTextColor={tokens.colors.text.secondary}
-              selectionColor={tokens.colors.accent}
-              style={[styles.input, { backgroundColor: tokens.colors.background.tertiary, color: tokens.colors.text.primary, borderColor: errors.workStartTime ? tokens.colors.danger : tokens.colors.border }]}
+              placeholderTextColor={tokens.colors.outline}
+              selectionColor={tokens.colors.primary}
+              style={[
+                styles.input,
+                tokens.typography.monoMd,
+                {
+                  backgroundColor: inputBg,
+                  color: tokens.colors.onSurface,
+                  borderColor: errors.workStartTime ? tokens.colors.danger : tokens.colors.outlineVariant,
+                  borderRadius: tokens.radius.input,
+                },
+              ]}
             />
           </SettingRow>
         </View>
+
         <View style={styles.half}>
-          <SettingRow label="Work End Time" icon="stop-circle" error={errors.workEndTime}>
+          <SettingRow label="Work End" icon="stop-circle" error={errors.workEndTime}>
             <TextInput
               value={draft.workEndTime}
               onChangeText={(value) => setDraft((current) => ({ ...current, workEndTime: value }))}
               onEndEditing={() => setDraft((current) => ({ ...current, workEndTime: normalizeFlexibleTime(current.workEndTime) }))}
               placeholder="18:00"
-              placeholderTextColor={tokens.colors.text.secondary}
-              selectionColor={tokens.colors.accent}
-              style={[styles.input, { backgroundColor: tokens.colors.background.tertiary, color: tokens.colors.text.primary, borderColor: errors.workEndTime ? tokens.colors.danger : tokens.colors.border }]}
+              placeholderTextColor={tokens.colors.outline}
+              selectionColor={tokens.colors.primary}
+              style={[
+                styles.input,
+                tokens.typography.monoMd,
+                {
+                  backgroundColor: inputBg,
+                  color: tokens.colors.onSurface,
+                  borderColor: errors.workEndTime ? tokens.colors.danger : tokens.colors.outlineVariant,
+                  borderRadius: tokens.radius.input,
+                },
+              ]}
             />
           </SettingRow>
         </View>
+
         <View style={styles.half}>
-          <SettingRow label="Required Work Hours" icon="briefcase" error={errors.requiredWorkHours}>
+          <SettingRow label="Required Hours" icon="briefcase" error={errors.requiredWorkHours}>
             <TextInput
               value={rawValues.requiredWorkHours}
               keyboardType="decimal-pad"
@@ -233,13 +286,23 @@ export function SettingsScreen() {
                 setRawValues((current) => ({ ...current, requiredWorkHours: value }));
                 setDraft((current) => ({ ...current, requiredWorkHours: Number(value) || 0 }));
               }}
-              selectionColor={tokens.colors.accent}
-              style={[styles.input, { backgroundColor: tokens.colors.background.tertiary, color: tokens.colors.text.primary, borderColor: errors.requiredWorkHours ? tokens.colors.danger : tokens.colors.border }]}
+              selectionColor={tokens.colors.primary}
+              style={[
+                styles.input,
+                tokens.typography.monoMd,
+                {
+                  backgroundColor: inputBg,
+                  color: tokens.colors.onSurface,
+                  borderColor: errors.requiredWorkHours ? tokens.colors.danger : tokens.colors.outlineVariant,
+                  borderRadius: tokens.radius.input,
+                },
+              ]}
             />
           </SettingRow>
         </View>
+
         <View style={styles.half}>
-          <SettingRow label="Break Allowance (min)" icon="coffee" error={errors.breakAllowanceMinutes}>
+          <SettingRow label="Break Allowance (m)" icon="coffee" error={errors.breakAllowanceMinutes}>
             <TextInput
               value={rawValues.breakAllowanceMinutes}
               keyboardType="number-pad"
@@ -247,11 +310,21 @@ export function SettingsScreen() {
                 setRawValues((current) => ({ ...current, breakAllowanceMinutes: value }));
                 setDraft((current) => ({ ...current, breakAllowanceMinutes: Number(value) || 0 }));
               }}
-              selectionColor={tokens.colors.accent}
-              style={[styles.input, { backgroundColor: tokens.colors.background.tertiary, color: tokens.colors.text.primary, borderColor: errors.breakAllowanceMinutes ? tokens.colors.danger : tokens.colors.border }]}
+              selectionColor={tokens.colors.primary}
+              style={[
+                styles.input,
+                tokens.typography.monoMd,
+                {
+                  backgroundColor: inputBg,
+                  color: tokens.colors.onSurface,
+                  borderColor: errors.breakAllowanceMinutes ? tokens.colors.danger : tokens.colors.outlineVariant,
+                  borderRadius: tokens.radius.input,
+                },
+              ]}
             />
           </SettingRow>
         </View>
+
         <View style={styles.full}>
           <SettingRow label="Break Warning Threshold (min)" icon="bell" error={errors.breakWarningThresholdMinutes}>
             <TextInput
@@ -261,13 +334,23 @@ export function SettingsScreen() {
                 setRawValues((current) => ({ ...current, breakWarningThresholdMinutes: value }));
                 setDraft((current) => ({ ...current, breakWarningThresholdMinutes: Number(value) || 0 }));
               }}
-              selectionColor={tokens.colors.accent}
-              style={[styles.input, { backgroundColor: tokens.colors.background.tertiary, color: tokens.colors.text.primary, borderColor: errors.breakWarningThresholdMinutes ? tokens.colors.danger : tokens.colors.border }]}
+              selectionColor={tokens.colors.primary}
+              style={[
+                styles.input,
+                tokens.typography.monoMd,
+                {
+                  backgroundColor: inputBg,
+                  color: tokens.colors.onSurface,
+                  borderColor: errors.breakWarningThresholdMinutes ? tokens.colors.danger : tokens.colors.outlineVariant,
+                  borderRadius: tokens.radius.input,
+                },
+              ]}
             />
           </SettingRow>
         </View>
+
         <View style={styles.half}>
-          <SettingRow label="Annual Casual Leaves" icon="calendar" error={errors.annualCasualLeaveCount}>
+          <SettingRow label="Casual Leaves / yr" icon="calendar" error={errors.annualCasualLeaveCount}>
             <TextInput
               value={rawValues.annualCasualLeaveCount}
               keyboardType="number-pad"
@@ -275,13 +358,23 @@ export function SettingsScreen() {
                 setRawValues((current) => ({ ...current, annualCasualLeaveCount: value }));
                 setDraft((current) => ({ ...current, annualCasualLeaveCount: Number(value) || 0 }));
               }}
-              selectionColor={tokens.colors.accent}
-              style={[styles.input, { backgroundColor: tokens.colors.background.tertiary, color: tokens.colors.text.primary, borderColor: errors.annualCasualLeaveCount ? tokens.colors.danger : tokens.colors.border }]}
+              selectionColor={tokens.colors.primary}
+              style={[
+                styles.input,
+                tokens.typography.monoMd,
+                {
+                  backgroundColor: inputBg,
+                  color: tokens.colors.onSurface,
+                  borderColor: errors.annualCasualLeaveCount ? tokens.colors.danger : tokens.colors.outlineVariant,
+                  borderRadius: tokens.radius.input,
+                },
+              ]}
             />
           </SettingRow>
         </View>
+
         <View style={styles.half}>
-          <SettingRow label="Annual Sick Leaves" icon="heart" error={errors.annualSickLeaveCount}>
+          <SettingRow label="Sick Leaves / yr" icon="heart" error={errors.annualSickLeaveCount}>
             <TextInput
               value={rawValues.annualSickLeaveCount}
               keyboardType="number-pad"
@@ -289,37 +382,82 @@ export function SettingsScreen() {
                 setRawValues((current) => ({ ...current, annualSickLeaveCount: value }));
                 setDraft((current) => ({ ...current, annualSickLeaveCount: Number(value) || 0 }));
               }}
-              selectionColor={tokens.colors.accent}
-              style={[styles.input, { backgroundColor: tokens.colors.background.tertiary, color: tokens.colors.text.primary, borderColor: errors.annualSickLeaveCount ? tokens.colors.danger : tokens.colors.border }]}
-            />
-          </SettingRow>
-        </View>
-        <View style={styles.half}>
-          <SettingRow label="Casual Carry Over" icon="refresh-cw">
-            <Switch
-              value={draft.casualLeaveCarryOver}
-              onValueChange={(value) => setDraft((current) => ({ ...current, casualLeaveCarryOver: value }))}
-            />
-          </SettingRow>
-        </View>
-        <View style={styles.half}>
-          <SettingRow label="Sick Carry Over" icon="refresh-cw">
-            <Switch
-              value={draft.sickLeaveCarryOver}
-              onValueChange={(value) => setDraft((current) => ({ ...current, sickLeaveCarryOver: value }))}
+              selectionColor={tokens.colors.primary}
+              style={[
+                styles.input,
+                tokens.typography.monoMd,
+                {
+                  backgroundColor: inputBg,
+                  color: tokens.colors.onSurface,
+                  borderColor: errors.annualSickLeaveCount ? tokens.colors.danger : tokens.colors.outlineVariant,
+                  borderRadius: tokens.radius.input,
+                },
+              ]}
             />
           </SettingRow>
         </View>
       </View>
 
+      <View
+        style={[
+          styles.groupedCard,
+          {
+            backgroundColor: cardBg,
+            borderColor: tokens.colors.outlineVariant,
+            borderRadius: tokens.radius.card,
+          },
+        ]}
+      >
+        <View style={styles.toggleRow}>
+          <Text style={[tokens.typography.body, { color: tokens.colors.onSurface }]}>Casual Carry Over</Text>
+          <Switch
+            value={draft.casualLeaveCarryOver}
+            trackColor={switchTrack}
+            thumbColor={draft.casualLeaveCarryOver ? tokens.colors.onPrimary : tokens.colors.outline}
+            onValueChange={(value) => setDraft((current) => ({ ...current, casualLeaveCarryOver: value }))}
+          />
+        </View>
+        <View style={[styles.divider, { backgroundColor: tokens.colors.outlineVariant }]} />
+        <View style={styles.toggleRow}>
+          <Text style={[tokens.typography.body, { color: tokens.colors.onSurface }]}>Sick Carry Over</Text>
+          <Switch
+            value={draft.sickLeaveCarryOver}
+            trackColor={switchTrack}
+            thumbColor={draft.sickLeaveCarryOver ? tokens.colors.onPrimary : tokens.colors.outline}
+            onValueChange={(value) => setDraft((current) => ({ ...current, sickLeaveCarryOver: value }))}
+          />
+        </View>
+      </View>
+
       {hasErrors ? (
-        <View style={[styles.validationCard, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.danger }]}>
-          <Text style={[styles.validationTitle, { color: tokens.colors.danger }]}>Finish the highlighted fields before saving.</Text>
+        <View
+          style={[
+            styles.validationCard,
+            {
+              backgroundColor: tokens.colors.errorContainer,
+              borderColor: tokens.colors.danger,
+              borderRadius: tokens.radius.card,
+            },
+          ]}
+        >
+          <Text style={[tokens.typography.badge, { color: tokens.colors.onErrorContainer, fontSize: 13 }]}>
+            Finish the highlighted fields before saving.
+          </Text>
         </View>
       ) : null}
+
       {hasLeaveConflict ? (
-        <View style={[styles.validationCard, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.warning }]}>
-          <Text style={[styles.validationTitle, { color: tokens.colors.warning }]}>
+        <View
+          style={[
+            styles.validationCard,
+            {
+              backgroundColor: tokens.colors.warningContainer,
+              borderColor: tokens.colors.warning,
+              borderRadius: tokens.radius.card,
+            },
+          ]}
+        >
+          <Text style={[tokens.typography.badge, { color: tokens.colors.onWarningContainer, fontSize: 13 }]}>
             Annual leave counts are below the leave already used. Casual used {formatLeaveAmount(casualUsed)}, sick used {formatLeaveAmount(sickUsed)}.
           </Text>
         </View>
@@ -329,45 +467,82 @@ export function SettingsScreen() {
         label="Save Settings"
         icon="save"
         disabled={!isDirty || hasErrors}
-        onPress={() => void saveSettings({
-          ...draft,
-          workStartTime: normalizeFlexibleTime(draft.workStartTime),
-          workEndTime: normalizeFlexibleTime(draft.workEndTime),
-        })}
+        onPress={() =>
+          void saveSettings({
+            ...draft,
+            workStartTime: normalizeFlexibleTime(draft.workStartTime),
+            workEndTime: normalizeFlexibleTime(draft.workEndTime),
+          })
+        }
       />
 
-      <View style={styles.full}>
-        <SettingRow label="Dark Mode" icon="moon">
+      <View style={styles.appearanceWrap}>
+        <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>Appearance</Text>
+        <View
+          style={[
+            styles.groupedCard,
+            styles.toggleRow,
+            {
+              backgroundColor: cardBg,
+              borderColor: tokens.colors.outlineVariant,
+              borderRadius: tokens.radius.card,
+            },
+          ]}
+        >
+          <View style={styles.appearanceCopy}>
+            <Text style={[tokens.typography.body, { color: tokens.colors.onSurface }]}>Dark Mode</Text>
+            <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
+              Applies immediately across all tabs
+            </Text>
+          </View>
           <Switch
             value={draft.darkMode}
+            trackColor={switchTrack}
+            thumbColor={draft.darkMode ? tokens.colors.onPrimary : tokens.colors.outline}
             onValueChange={(value) => {
               setDraft((current) => ({ ...current, darkMode: value }));
               void updateSetting("darkMode", value);
             }}
           />
-        </SettingRow>
+        </View>
       </View>
 
-      <SectionHeader
-        icon="info"
-        title="Info"
-        subtitle="Stored locally on this device"
-        onIconPress={handleInfoIconTap}
-      />
-      <View style={[styles.infoCard, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.border }]}>
-        <Text style={{ color: tokens.colors.text.primary, fontWeight: "600" }}>Version 1.0.0</Text>
-        <Text style={{ color: infoTextColor }}>All data stays on this device.</Text>
-        <Text style={[styles.infoHeading, { color: tokens.colors.text.primary }]}>Quick Notes</Text>
-        <Text style={{ color: infoTextColor }}>Swipe outside the calendar to switch between Calendar and Report.</Text>
-        <Text style={{ color: infoTextColor }}>Tap the top date or month label to jump directly.</Text>
-        <Text style={{ color: infoTextColor }}>Leave types are casual, sick, half day, normal paid leave, and LOP.</Text>
-        <Text style={{ color: infoTextColor }}>Leave Indicator shows remaining leaves for the current month and taken leaves for previous months.</Text>
-        <Text style={{ color: infoTextColor }}>Carry Over keeps unused casual or sick leaves moving to the next month within the same year.</Text>
-        <Text style={{ color: infoTextColor }}>If leave used goes above the annual counts, the app shows a warning to resolve it.</Text>
-        <Text style={{ color: infoTextColor }}>Use Hide WFH in reports to view in-office work only.</Text>
-        <Text style={{ color: infoTextColor }}>Only the primary session affects month balance.</Text>
-        <Text style={{ color: infoTextColor }}>No Primary means attention required.</Text>
-        <Text style={{ color: infoTextColor }}>Work settings apply after you save them.</Text>
+      <View
+        style={[
+          styles.infoCard,
+          {
+            backgroundColor: cardBg,
+            borderColor: tokens.colors.outlineVariant,
+            borderRadius: tokens.radius.card,
+          },
+        ]}
+      >
+        <View style={styles.infoHeader}>
+          <Pressable onPress={handleInfoIconTap} style={styles.infoTitleWrap}>
+            <Feather name="info" size={18} color={tokens.colors.primary} />
+            <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>
+              About Lock-In
+            </Text>
+          </Pressable>
+          <Text style={[tokens.typography.monoSm, { color: tokens.colors.outline }]}>v1.0.0</Text>
+        </View>
+
+        <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
+          All attendance, break, and leave records stay 100% offline in local SQLite storage. Tap Info 5 times to open JSON Export/Import.
+        </Text>
+
+        <View style={[styles.divider, { backgroundColor: tokens.colors.outlineVariant }]} />
+
+        <Text style={[tokens.typography.badge, { color: tokens.colors.onSurface }]}>Quick Notes</Text>
+        <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
+          Swipe to switch between Calendar and Report, and tap the top month/date label to jump directly.
+        </Text>
+        <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
+          Leave types include casual, sick, half day, normal paid leave, and LOP. Carry Over moves unused leaves within the same year.
+        </Text>
+        <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
+          Only the primary session affects month balance; No Primary flags days needing attention.
+        </Text>
       </View>
 
       <DataTransferModal
@@ -381,46 +556,69 @@ export function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
+  screenContent: {
+    paddingBottom: 32,
+  },
   row: {
-    borderRadius: 14,
     borderWidth: 1,
-    padding: 11,
-    gap: 5,
+    padding: 12,
+    gap: 6,
   },
   labelRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 6,
   },
   input: {
-    borderRadius: 10,
     minHeight: 38,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     borderWidth: 1,
   },
   errorText: {
     fontSize: 12,
     lineHeight: 16,
   },
+  groupedCard: {
+    borderWidth: 1,
+    overflow: "hidden",
+  },
+  toggleRow: {
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  divider: {
+    height: 1,
+  },
   validationCard: {
-    borderRadius: 14,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
-  validationTitle: {
-    fontSize: 13,
-    fontWeight: "600",
+  appearanceWrap: {
+    gap: 8,
+  },
+  appearanceCopy: {
+    flex: 1,
+    gap: 2,
   },
   infoCard: {
-    borderRadius: 14,
     borderWidth: 1,
-    padding: 11,
-    gap: 3,
+    padding: 16,
+    gap: 8,
   },
-  infoHeading: {
-    marginTop: 6,
-    fontWeight: "700",
+  infoHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  infoTitleWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
   grid: {
     flexDirection: "row",

@@ -20,15 +20,42 @@ export function PunchButton({
 }) {
   const { state } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
+  const darkMode = state.settings.darkMode;
+
   const backgroundColor =
     variant === "primary"
-      ? tokens.colors.accent
+      ? disabled
+        ? tokens.colors.surfaceHigh
+        : tokens.colors.primary
       : variant === "danger"
-        ? tokens.colors.danger
-        : "transparent";
+        ? size === "compact"
+          ? tokens.colors.errorContainer
+          : tokens.colors.danger
+        : darkMode
+          ? tokens.colors.surfaceLow
+          : tokens.colors.surfaceLowest;
+
   const borderColor =
-    variant === "secondary" ? tokens.colors.border : backgroundColor;
-  const textColor = variant === "secondary" ? tokens.colors.text.primary : "#FFFFFF";
+    variant === "primary"
+      ? disabled
+        ? tokens.colors.outlineVariant
+        : tokens.colors.primary
+      : variant === "danger"
+        ? size === "compact"
+          ? tokens.colors.errorContainer
+          : tokens.colors.danger
+        : tokens.colors.outlineVariant;
+
+  const textColor =
+    variant === "primary"
+      ? disabled
+        ? tokens.colors.onSurfaceVariant
+        : tokens.colors.onPrimary
+      : variant === "danger"
+        ? size === "compact"
+          ? tokens.colors.onErrorContainer
+          : tokens.colors.onDanger
+        : tokens.colors.onSurface;
 
   return (
     <Pressable
@@ -40,7 +67,8 @@ export function PunchButton({
         {
           backgroundColor,
           borderColor,
-          opacity: disabled ? 0.5 : 1,
+          borderRadius: size === "compact" ? tokens.radius.sm : tokens.radius.button,
+          opacity: disabled ? 0.72 : 1,
           transform: [{ scale: pressed ? 0.97 : 1 }],
         },
       ]}
@@ -48,10 +76,18 @@ export function PunchButton({
       <View style={styles.content}>
         {icon ? (
           <View style={styles.iconSlot}>
-            <Feather name={icon} size={size === "compact" ? 14 : 16} color={textColor} />
+            <Feather name={icon} size={size === "compact" ? 14 : 17} color={textColor} />
           </View>
         ) : null}
-        <Text style={[styles.label, size === "compact" ? styles.labelCompact : null, { color: textColor }]}>{label}</Text>
+        <Text
+          style={[
+            styles.label,
+            size === "compact" ? styles.labelCompact : null,
+            { color: textColor },
+          ]}
+        >
+          {label}
+        </Text>
       </View>
     </Pressable>
   );
@@ -64,17 +100,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderRadius: 12,
     paddingHorizontal: 16,
   },
   buttonCompact: {
     minHeight: 42,
-    borderRadius: 10,
     paddingHorizontal: 12,
   },
   label: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: "600",
+    letterSpacing: 0.1,
   },
   labelCompact: {
     fontSize: 12,
@@ -88,7 +123,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   iconSlot: {
-    width: 16,
+    width: 17,
     alignItems: "center",
     justifyContent: "center",
   },

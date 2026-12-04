@@ -1,7 +1,7 @@
 import { getDb, withTransaction } from "@/db/client";
 import { getSettings } from "@/db/settings";
 import { BreakRecord, LeaveType, OvertimeOffsetRecord, SessionRecord, Settings } from "@/types";
-import { formatMonthYearLabel, toIso } from "@/utils/formatters";
+import { formatMonthYearLabel, getMonthKey, shiftMonthKey, toIso } from "@/utils/formatters";
 import { calculateSessionMetrics, defaultSettings } from "@/utils/timeCalculations";
 
 type ExportSession = {
@@ -24,7 +24,6 @@ export type AppDataPayload = {
   settings?: Settings;
   sessions: ExportSession[];
   paidLeaveDates: Array<{ date: string; leaveType: LeaveType }>;
-  workFromHomeDates: string[];
   dayNotes: Array<{ date: string; note: string }>;
   overtimeOffsets: Array<{
     targetDate: string;
@@ -57,13 +56,37 @@ async function getBreaksBySessionId() {
   return grouped;
 }
 
+const JSON_RETENTION_MONTHS = 2;
+
+function getRetentionCutoffMonthKey(referenceDate = new Date(), retentionMonths = JSON_RETENTION_MONTHS) {
+  let cutoff = getMonthKey(referenceDate);
+  for (let i = 1; i < retentionMonths; i += 1) {
+    cutoff = shiftMonthKey(cutoff, -1);
+  }
+  return cutoff;
+}
+
+function isWithinRetentionPeriod(date: string, cutoffMonthKey: string) {
+  return /^\d{4}-\d{2}/.test(date) && date.slice(0, 7) >= cutoffMonthKey;
+}
+
+function applyJsonRetentionPeriod(payload: AppDataPayload, referenceDate = new Date()): AppDataPayload {
+  const cutoffMonthKey = getRetentionCutoffMonthKey(referenceDate);
+  return {
+    ...payload,
+    sessions: payload.sessions.filter((item) => isWithinRetentionPeriod(item.date, cutoffMonthKey)),
+    paidLeaveDates: payload.paidLeaveDates.filter((item) => isWithinRetentionPeriod(item.date, cutoffMonthKey)),
+    dayNotes: payload.dayNotes.filter((item) => isWithinRetentionPeriod(item.date, cutoffMonthKey)),
+    overtimeOffsets: payload.overtimeOffsets.filter((item) => isWithinRetentionPeriod(item.targetDate, cutoffMonthKey)),
+  };
+}
+
 export async function exportAppData(): Promise<string> {
   const db = await getDb();
   const settings = await getSettings();
-  const [sessions, paidLeave, workFromHome, dayNotes, overtimeOffsets] = await Promise.all([
+  const [sessions, paidLeave, dayNotes, overtimeOffsets] = await Promise.all([
     db.getAllAsync<SessionRecord>("SELECT * FROM sessions ORDER BY date ASC, created_at ASC"),
     db.getAllAsync<{ date: string; leave_type?: LeaveType }>("SELECT date, leave_type FROM paid_leave_days ORDER BY date ASC"),
-    db.getAllAsync<{ date: string }>("SELECT date FROM work_from_home_days ORDER BY date ASC"),
     db.getAllAsync<{ date: string; note: string }>("SELECT date, note FROM day_notes ORDER BY date ASC"),
     db.getAllAsync<OvertimeOffsetRecord>("SELECT * FROM overtime_offsets ORDER BY target_date ASC, created_at ASC"),
   ]);
@@ -87,7 +110,6 @@ export async function exportAppData(): Promise<string> {
       })),
     })),
     paidLeaveDates: paidLeave.map((item) => ({ date: item.date, leaveType: item.leave_type ?? "paid" })),
-    workFromHomeDates: workFromHome.map((item) => item.date),
     dayNotes,
     overtimeOffsets: overtimeOffsets.map((item) => ({
       targetDate: item.target_date,
@@ -97,7 +119,7 @@ export async function exportAppData(): Promise<string> {
     })),
   };
 
-  return JSON.stringify(payload, null, 2);
+  return JSON.stringify(applyJsonRetentionPeriod(payload), null, 2);
 }
 
 function monthNameToNumber(name: string) {
@@ -151,7 +173,6 @@ function parseLegacyTextImport(raw: string): AppDataPayload {
   let currentMonth: number | null = null;
   const sessions: ExportSession[] = [];
   const paidLeaveDates: Array<{ date: string; leaveType: LeaveType }> = [];
-  const workFromHomeDates: string[] = [];
 
   for (const line of lines) {
     const headingMatch = line.match(/^([A-Za-z]+)\s+(\d{4})$/);
@@ -178,10 +199,6 @@ function parseLegacyTextImport(raw: string): AppDataPayload {
 
     if (/^paid leave$/i.test(detail)) {
       paidLeaveDates.push({ date, leaveType: "paid" });
-      continue;
-    }
-    if (/^work from home$/i.test(detail)) {
-      workFromHomeDates.push(date);
       continue;
     }
 
@@ -221,7 +238,6 @@ function parseLegacyTextImport(raw: string): AppDataPayload {
     exportedAt: toIso(new Date()),
     sessions,
     paidLeaveDates,
-    workFromHomeDates,
     dayNotes: [],
     overtimeOffsets: [],
   };
@@ -266,7 +282,6 @@ function normalizePayload(raw: string): AppDataPayload {
                   },
             )
           : [],
-        workFromHomeDates: Array.isArray(parsed.workFromHomeDates) ? parsed.workFromHomeDates : [],
         dayNotes: Array.isArray(parsed.dayNotes) ? parsed.dayNotes : [],
         overtimeOffsets: Array.isArray(parsed.overtimeOffsets) ? parsed.overtimeOffsets : [],
       };
@@ -279,12 +294,11 @@ function normalizePayload(raw: string): AppDataPayload {
 }
 
 export async function importAppData(raw: string, mode: "merge" | "replace" = "merge") {
-  const payload = normalizePayload(raw);
+  const payload = applyJsonRetentionPeriod(normalizePayload(raw));
   const currentSettings = await getSettings();
   const importedDates = new Set<string>([
     ...payload.sessions.map((item) => item.date),
     ...payload.paidLeaveDates.map((item) => item.date),
-    ...payload.workFromHomeDates,
     ...payload.dayNotes.map((item) => item.date),
     ...payload.overtimeOffsets.map((item) => item.targetDate),
   ]);
@@ -295,7 +309,6 @@ export async function importAppData(raw: string, mode: "merge" | "replace" = "me
       await db.runAsync("DELETE FROM sessions");
       await db.runAsync("DELETE FROM overtime_offsets");
       await db.runAsync("DELETE FROM paid_leave_days");
-      await db.runAsync("DELETE FROM work_from_home_days");
       await db.runAsync("DELETE FROM day_notes");
       await db.runAsync("DELETE FROM audit_log");
       await db.runAsync("DELETE FROM settings");
@@ -315,7 +328,6 @@ export async function importAppData(raw: string, mode: "merge" | "replace" = "me
       }
       await db.runAsync(`DELETE FROM sessions WHERE date IN (${placeholders})`, values);
       await db.runAsync(`DELETE FROM paid_leave_days WHERE date IN (${placeholders})`, values);
-      await db.runAsync(`DELETE FROM work_from_home_days WHERE date IN (${placeholders})`, values);
       await db.runAsync(`DELETE FROM day_notes WHERE date IN (${placeholders})`, values);
       await db.runAsync(`DELETE FROM overtime_offsets WHERE target_date IN (${placeholders})`, values);
     }
@@ -331,9 +343,6 @@ export async function importAppData(raw: string, mode: "merge" | "replace" = "me
     const nowIso = toIso(new Date());
     for (const leave of payload.paidLeaveDates) {
       await db.runAsync("INSERT OR REPLACE INTO paid_leave_days (date, leave_type, created_at) VALUES (?, ?, ?)", [leave.date, leave.leaveType, nowIso]);
-    }
-    for (const date of payload.workFromHomeDates) {
-      await db.runAsync("INSERT OR IGNORE INTO work_from_home_days (date, created_at) VALUES (?, ?)", [date, nowIso]);
     }
     for (const note of payload.dayNotes) {
       await db.runAsync(

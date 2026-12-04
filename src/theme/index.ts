@@ -10,10 +10,13 @@ export function useThemeTokens(darkMode: boolean) {
     typography,
     motion,
     radius: {
-      card: 16,
-      button: 12,
+      sm: 8,
+      card: 14,
+      md: 16,
+      lg: 20,
+      button: 14,
       input: 10,
-      pill: 20,
+      pill: 999,
       sheet: 20,
     },
   };

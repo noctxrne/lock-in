@@ -5,38 +5,70 @@ import { useThemeTokens } from "@/theme";
 export function Badge({
   label,
   tone = "default",
+  dot = false,
 }: {
   label: string;
   tone?: "default" | "accent" | "success" | "warning" | "danger" | "purple";
+  dot?: boolean;
 }) {
   const { state } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
-  const colorMap = {
-    default: tokens.colors.background.tertiary,
-    accent: tokens.colors.accent,
-    success: tokens.colors.success,
-    warning: tokens.colors.warning,
-    danger: tokens.colors.danger,
-    purple: tokens.colors.purple,
+
+  const toneMap = {
+    default: {
+      bg: tokens.colors.surfaceContainer,
+      text: tokens.colors.onSurfaceVariant,
+      dot: tokens.colors.outline,
+    },
+    accent: {
+      bg: tokens.colors.accentContainer,
+      text: tokens.colors.onAccentContainer,
+      dot: tokens.colors.accent,
+    },
+    success: {
+      bg: tokens.colors.successContainer,
+      text: tokens.colors.onSuccessContainer,
+      dot: tokens.colors.success,
+    },
+    warning: {
+      bg: tokens.colors.warningContainer,
+      text: tokens.colors.onWarningContainer,
+      dot: tokens.colors.warning,
+    },
+    danger: {
+      bg: tokens.colors.errorContainer,
+      text: tokens.colors.onErrorContainer,
+      dot: tokens.colors.danger,
+    },
+    purple: {
+      bg: tokens.colors.leaveContainer,
+      text: tokens.colors.onLeaveContainer,
+      dot: tokens.colors.leave,
+    },
   };
-  const textColor = tone === "default" ? tokens.colors.text.primary : "#FFFFFF";
+
+  const palette = toneMap[tone];
 
   return (
-    <View style={[styles.badge, { backgroundColor: colorMap[tone] }]}>
-      <Text style={[styles.text, { color: textColor }]}>{label}</Text>
+    <View style={[styles.badge, { backgroundColor: palette.bg }]}>
+      {dot ? <View style={[styles.dot, { backgroundColor: palette.dot }]} /> : null}
+      <Text style={[tokens.typography.badge, { color: palette.text }]}>{label}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   badge: {
-    borderRadius: 20,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
-  text: {
-    fontSize: 11,
-    fontWeight: "600",
-    letterSpacing: 0.3,
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 999,
   },
 });

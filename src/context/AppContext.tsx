@@ -16,17 +16,15 @@ import {
   getSessionsByMonth,
   getYearsWithSessions,
   markDateAsPaidLeaveWithType,
-  markDateAsWorkFromHome,
   punchIn,
   punchOut,
   recoverActiveSessionIfNeeded,
   setPrimarySession,
   unmarkDateAsPaidLeave,
-  unmarkDateAsWorkFromHome,
   updateSession,
 } from "@/db/sessions";
 import { AuditLogRecord, DaySummary, LeaveType, ReportSummary, SessionWithBreaks, Settings, ToastMessage } from "@/types";
-import { getMonthKey, getTodayDateKey, toDateTimeOnDate } from "@/utils/formatters";
+import { getMonthKey, getTodayDateKey, parseLocalDateTime, toDateTimeOnDate } from "@/utils/formatters";
 import {
   cancelAllLockInNotifications,
   requestNotificationPermissions,
@@ -72,8 +70,6 @@ type AppContextValue = {
     handleApplyOvertime: typeof applyOvertime;
     handleMarkPaidLeave: (date: string, leaveType: LeaveType) => Promise<void>;
     handleUnmarkPaidLeave: (date: string) => Promise<void>;
-    handleMarkWorkFromHome: (date: string) => Promise<void>;
-    handleUnmarkWorkFromHome: (date: string) => Promise<void>;
     handleSaveDayNote: (date: string, note: string) => Promise<void>;
   };
 };
@@ -252,6 +248,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     const workEnd = toDateTimeOnDate(state.activeSession.date, state.settings.workEndTime);
+    const punchInAt = state.activeSession.punch_in ? parseLocalDateTime(state.activeSession.punch_in) : null;
+    if (
+      punchInAt
+      && punchInAt.getTime() >= workEnd.getTime()
+      && getTodayDateKey() === state.activeSession.date
+    ) {
+      return;
+    }
     const msUntilEnd = workEnd.getTime() - Date.now();
 
     const timer = setTimeout(() => {
@@ -382,14 +386,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         wrapMutation(async () => {
           await unmarkDateAsPaidLeave(date);
         }, "Paid leave removed."),
-      handleMarkWorkFromHome: async (date: string) =>
-        wrapMutation(async () => {
-          await markDateAsWorkFromHome(date);
-        }, "Marked as work from home."),
-      handleUnmarkWorkFromHome: async (date: string) =>
-        wrapMutation(async () => {
-          await unmarkDateAsWorkFromHome(date);
-        }, "Work from home removed."),
       handleSaveDayNote: async (date: string, note: string) =>
         wrapMutation(async () => {
           await saveDayNote(date, note);

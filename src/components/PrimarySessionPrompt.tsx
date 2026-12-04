@@ -21,38 +21,62 @@ export function PrimarySessionPrompt({
 }) {
   const { state } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
+  const darkMode = state.settings.darkMode;
 
   return (
     <BottomSheet visible={visible} onClose={onDismiss}>
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        <Text style={[styles.title, { color: tokens.colors.text.primary }]}>
+        <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>
           Which session should be used as primary?
         </Text>
-        <Text style={{ color: tokens.colors.text.secondary }}>
+        <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
           Choose one now, or close this sheet and decide later. Until then, the day will be left without a primary session.
         </Text>
         <View style={styles.options}>
           {existingSessions.map((session) => (
-            <View key={session.id} style={[styles.card, { backgroundColor: tokens.colors.background.tertiary, borderColor: tokens.colors.border }]}>
-              <Text style={{ color: tokens.colors.text.secondary, fontWeight: "600" }}>Existing session</Text>
-              <Text style={{ color: tokens.colors.text.primary, fontWeight: "700", fontSize: 16 }}>
-                {formatTime(session.punch_in)} - {formatTime(session.punch_out)}
+            <View
+              key={session.id}
+              style={[
+                styles.card,
+                {
+                  backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
+                  borderColor: tokens.colors.outlineVariant,
+                  borderRadius: tokens.radius.card,
+                },
+              ]}
+            >
+              <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Existing session</Text>
+              <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>
+                {formatTime(session.punch_in)} – {formatTime(session.punch_out)}
               </Text>
-              <Text style={{ color: tokens.colors.text.secondary }}>Working {formatCompactDuration(session.working_hours_sec)}</Text>
+              <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
+                Working {formatCompactDuration(session.working_hours_sec)}
+              </Text>
               <View style={styles.buttonWrap}>
-                <PunchButton label="Use as Primary" onPress={() => onPick(session.id)} />
+                <PunchButton size="compact" label="Use as Primary" onPress={() => onPick(session.id)} />
               </View>
             </View>
           ))}
           {pendingSessionSummary ? (
-            <View style={[styles.card, { backgroundColor: tokens.colors.background.tertiary, borderColor: tokens.colors.border }]}>
-              <Text style={{ color: tokens.colors.text.secondary, fontWeight: "600" }}>New session</Text>
-              <Text style={{ color: tokens.colors.text.primary, fontWeight: "700", fontSize: 16 }}>
-                {formatTime(pendingSessionSummary.punchIn)} - {formatTime(pendingSessionSummary.punchOut)}
+            <View
+              style={[
+                styles.card,
+                {
+                  backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
+                  borderColor: tokens.colors.outlineVariant,
+                  borderRadius: tokens.radius.card,
+                },
+              ]}
+            >
+              <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>New session</Text>
+              <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>
+                {formatTime(pendingSessionSummary.punchIn)} – {formatTime(pendingSessionSummary.punchOut)}
               </Text>
-              <Text style={{ color: tokens.colors.text.secondary }}>Working {formatCompactDuration(pendingSessionSummary.workingHoursSec)}</Text>
+              <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
+                Working {formatCompactDuration(pendingSessionSummary.workingHoursSec)}
+              </Text>
               <View style={styles.buttonWrap}>
-                <PunchButton label="Use as Primary" onPress={() => onPick("new")} />
+                <PunchButton size="compact" label="Use as Primary" onPress={() => onPick("new")} />
               </View>
             </View>
           ) : null}
@@ -66,22 +90,17 @@ export function PrimarySessionPrompt({
 }
 
 const styles = StyleSheet.create({
-  title: {
-    fontSize: 18,
-    fontWeight: "700",
-  },
   scrollContent: {
     gap: 12,
     paddingBottom: 16,
   },
   options: {
-    gap: 12,
+    gap: 10,
   },
   card: {
-    borderRadius: 16,
     borderWidth: 1,
-    padding: 16,
-    gap: 12,
+    padding: 14,
+    gap: 8,
   },
   buttonWrap: {
     width: "100%",

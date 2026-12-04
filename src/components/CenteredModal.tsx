@@ -13,6 +13,7 @@ export function CenteredModal({
 }) {
   const { state } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
+  const darkMode = state.settings.darkMode;
 
   return (
     <Modal transparent animationType="fade" visible={visible} onRequestClose={onClose}>
@@ -23,8 +24,9 @@ export function CenteredModal({
             style={[
               styles.card,
               {
-                backgroundColor: tokens.colors.background.secondary,
-                borderColor: tokens.colors.accent,
+                backgroundColor: darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest,
+                borderColor: tokens.colors.outlineVariant,
+                borderRadius: tokens.radius.lg,
               },
             ]}
           >
@@ -45,7 +47,7 @@ export function CenteredModal({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(7, 10, 16, 0.35)",
+    backgroundColor: "rgba(11, 15, 14, 0.48)",
   },
   scrim: {
     ...StyleSheet.absoluteFillObject,
@@ -60,8 +62,7 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 360,
     maxHeight: "82%",
-    borderRadius: 18,
-    borderWidth: 2,
+    borderWidth: 1,
     overflow: "hidden",
   },
   scrollContent: {

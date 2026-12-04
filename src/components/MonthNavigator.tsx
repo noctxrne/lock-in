@@ -22,38 +22,74 @@ export function MonthNavigator({
 }) {
   const { state } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
+  const darkMode = state.settings.darkMode;
 
   return (
-    <View style={[styles.header, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.border }]}>
+    <View
+      style={[
+        styles.header,
+        {
+          backgroundColor: darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest,
+          borderColor: tokens.colors.outlineVariant,
+          borderRadius: tokens.radius.card,
+        },
+      ]}
+    >
       <Pressable
+        accessibilityLabel="Previous month"
         disabled={disabled}
         onPress={onPrev}
-        style={[styles.navButton, { backgroundColor: tokens.colors.background.tertiary, borderColor: tokens.colors.border, opacity: disabled ? 0.5 : 1 }]}
+        style={[
+          styles.iconButton,
+          {
+            backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
+            borderRadius: tokens.radius.sm,
+            opacity: disabled ? 0.5 : 1,
+          },
+        ]}
       >
-        <Feather name="chevron-left" size={16} color={tokens.colors.text.secondary} />
-        <Text style={[styles.navLabel, { color: tokens.colors.text.primary }]}>Prev</Text>
+        <Feather name="chevron-left" size={20} color={tokens.colors.onSurface} />
       </Pressable>
 
       <Pressable onPress={onOpenPicker} style={styles.centerBlock}>
-        <Text style={[styles.monthLabel, { color: tokens.colors.text.primary }]}>{label}</Text>
-        <Text style={[styles.helperLabel, { color: tokens.colors.text.secondary }]}>{helperLabel}</Text>
+        <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface, textAlign: "center" }]}>
+          {label}
+        </Text>
+        <Text style={[tokens.typography.badge, { color: tokens.colors.outline, fontWeight: "500" }]}>
+          {helperLabel}
+        </Text>
       </Pressable>
 
       <View style={styles.rightGroup}>
         <Pressable
           disabled={disabled}
           onPress={onToday}
-          style={[styles.todayButton, { borderColor: tokens.colors.border, opacity: disabled ? 0.5 : 1 }]}
+          style={[
+            styles.todayButton,
+            {
+              backgroundColor: tokens.colors.secondaryContainer,
+              opacity: disabled ? 0.5 : 1,
+            },
+          ]}
         >
-          <Text style={[styles.todayLabel, { color: tokens.colors.text.primary }]}>Today</Text>
+          <Text style={[tokens.typography.badge, { color: tokens.colors.onSecondaryContainer }]}>
+            Today
+          </Text>
         </Pressable>
         <Pressable
+          accessibilityLabel="Next month"
           disabled={disabled}
           onPress={onNext}
-          style={[styles.navButton, { backgroundColor: tokens.colors.background.tertiary, borderColor: tokens.colors.border, opacity: disabled ? 0.5 : 1 }]}
+          style={[
+            styles.iconButton,
+            {
+              backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
+              borderRadius: tokens.radius.sm,
+              opacity: disabled ? 0.5 : 1,
+            },
+          ]}
         >
-          <Text style={[styles.navLabel, { color: tokens.colors.text.primary }]}>Next</Text>
-          <Feather name="chevron-right" size={16} color={tokens.colors.text.secondary} />
+          <Feather name="chevron-right" size={20} color={tokens.colors.onSurface} />
         </Pressable>
       </View>
     </View>
@@ -62,27 +98,20 @@ export function MonthNavigator({
 
 const styles = StyleSheet.create({
   header: {
-    minHeight: 64,
-    borderRadius: 20,
+    minHeight: 60,
     borderWidth: 1,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 8,
   },
-  navButton: {
-    minHeight: 40,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    flexDirection: "row",
+  iconButton: {
+    width: 40,
+    height: 40,
     alignItems: "center",
-    gap: 4,
-  },
-  navLabel: {
-    fontSize: 14,
-    fontWeight: "600",
+    justifyContent: "center",
   },
   centerBlock: {
     flex: 1,
@@ -90,30 +119,16 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 2,
   },
-  monthLabel: {
-    fontSize: 18,
-    fontWeight: "700",
-    textAlign: "center",
-  },
-  helperLabel: {
-    fontSize: 11,
-    fontWeight: "500",
-  },
   rightGroup: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 6,
   },
   todayButton: {
-    minHeight: 38,
-    paddingHorizontal: 10,
+    minHeight: 32,
+    paddingHorizontal: 11,
     borderRadius: 999,
-    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
-  },
-  todayLabel: {
-    fontSize: 13,
-    fontWeight: "600",
   },
 });

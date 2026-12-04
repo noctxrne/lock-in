@@ -13,9 +13,18 @@ export function SegmentedControl<T extends string>({
 }) {
   const { state } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
+  const darkMode = state.settings.darkMode;
 
   return (
-    <View style={[styles.container, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.border }]}>
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: tokens.colors.surfaceContainer,
+          borderColor: tokens.colors.outlineVariant,
+        },
+      ]}
+    >
       {options.map((option) => {
         const selected = option === value;
         return (
@@ -25,11 +34,24 @@ export function SegmentedControl<T extends string>({
             style={[
               styles.segment,
               {
-                backgroundColor: selected ? tokens.colors.accent : "transparent",
+                backgroundColor: selected
+                  ? darkMode
+                    ? tokens.colors.surfaceHigh
+                    : tokens.colors.surfaceLowest
+                  : "transparent",
               },
+              selected ? styles.selectedShadow : null,
             ]}
           >
-            <Text style={{ color: selected ? "#FFFFFF" : tokens.colors.text.secondary, fontWeight: selected ? "700" : "600", letterSpacing: 0.2 }}>
+            <Text
+              style={[
+                tokens.typography.label,
+                {
+                  color: selected ? tokens.colors.primary : tokens.colors.onSurfaceVariant,
+                  fontWeight: selected ? "700" : "600",
+                },
+              ]}
+            >
               {option}
             </Text>
           </Pressable>
@@ -42,16 +64,23 @@ export function SegmentedControl<T extends string>({
 const styles = StyleSheet.create({
   container: {
     flexDirection: "row",
-    borderRadius: 18,
+    borderRadius: 999,
     borderWidth: 1,
-    padding: 3,
-    minHeight: 44,
+    padding: 4,
+    minHeight: 46,
   },
   segment: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 9,
-    borderRadius: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  selectedShadow: {
+    shadowColor: "#000000",
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 2,
   },
 });

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { Animated, Easing, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Feather } from "@expo/vector-icons";
+import { Animated, Easing, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { CenteredModal } from "@/components/CenteredModal";
 import { PunchButton } from "@/components/PunchButton";
 import { SessionCard } from "@/components/SessionCard";
 import { useAppContext } from "@/context/AppContext";
 import { useThemeTokens } from "@/theme";
 import { LeaveType } from "@/types";
-import { formatCompactDuration, formatSignedDuration, getMonthKey } from "@/utils/formatters";
+import { formatCompactDuration, formatDateLabel, formatSignedDuration, getMonthKey } from "@/utils/formatters";
 import { formatLeaveAmount, getLeaveTypeColor, getLeaveTypeLabel, getCasualLeaveUsage, getSickLeaveUsage } from "@/utils/leaveUtils";
 
 const EMPTY_VALUE = "--";
@@ -20,23 +21,20 @@ export function MonthlyListSubView({
 }) {
   const { state, actions, saveAppSettings, pushToast } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
+  const darkMode = state.settings.darkMode;
   const monthAnim = useRef(new Animated.Value(1)).current;
-  const [excludeWorkFromHome, setExcludeWorkFromHome] = useState(false);
   const [leaveModalVisible, setLeaveModalVisible] = useState(false);
   const [casualDraft, setCasualDraft] = useState(String(state.settings.annualCasualLeaveCount));
   const [sickDraft, setSickDraft] = useState(String(state.settings.annualSickLeaveCount));
-  const visibleDays = state.daySummaries.filter((item) => item.sessions.length > 0 || item.isPaidLeave || item.isWorkFromHome);
+  const visibleDays = state.daySummaries.filter((item) => item.sessions.length > 0 || item.isPaidLeave);
   const daysNeedingPrimary = visibleDays.filter((item) => item.sessions.length > 0 && !item.primarySession);
   const totals = state.daySummaries.reduce(
-    (accumulator, item) => {
-      const excludeThisDay = excludeWorkFromHome && item.isWorkFromHome;
-      return {
-        workedSec: accumulator.workedSec + (excludeThisDay ? 0 : item.totalWorkingHoursSec),
-        presentDays: accumulator.presentDays + (excludeThisDay ? 0 : item.sessions.length > 0 || item.isWorkFromHome ? 1 : 0),
-        creditSec: accumulator.creditSec + item.overtimeSec,
-        shortageSec: accumulator.shortageSec + item.shortfallSec,
-      };
-    },
+    (accumulator, item) => ({
+      workedSec: accumulator.workedSec + item.totalWorkingHoursSec,
+      presentDays: accumulator.presentDays + (item.sessions.length > 0 ? 1 : 0),
+      creditSec: accumulator.creditSec + item.overtimeSec,
+      shortageSec: accumulator.shortageSec + item.shortfallSec,
+    }),
     { workedSec: 0, presentDays: 0, creditSec: 0, shortageSec: 0 },
   );
   const selectedMonthSummary = (state.reportSummary?.months ?? []).find((item) => item.monthKey === state.monthKey);
@@ -45,13 +43,9 @@ export function MonthlyListSubView({
   const currentMonthKey = getMonthKey();
   const isFutureMonth = state.monthKey > currentMonthKey;
   const isPastMonth = state.monthKey < currentMonthKey;
-  const summarySubtitle = excludeWorkFromHome
-    ? "In-office totals only"
-    : isFutureMonth
-      ? "Future month preview"
-      : "Month totals";
+  const summarySubtitle = isFutureMonth ? "Future month preview" : "Month totals";
   const totalWorkedValue = isFutureMonth ? EMPTY_VALUE : formatCompactDuration(totals.workedSec);
-  const daysPresentValue = isFutureMonth ? EMPTY_VALUE : String(totals.presentDays);
+  const daysPresentValue = isFutureMonth ? EMPTY_VALUE : `${totals.presentDays} day${totals.presentDays === 1 ? "" : "s"}`;
   const monthNetValue = isFutureMonth ? EMPTY_VALUE : formatSignedDuration(netSec);
   const monthCasualTaken = state.daySummaries.reduce(
     (sum, item) => sum + (item.isPaidLeave ? getCasualLeaveUsage(item.paidLeaveType as LeaveType) : 0),
@@ -74,7 +68,9 @@ export function MonthlyListSubView({
   const sickRemainingRaw = state.settings.annualSickLeaveCount - effectiveSickUsed;
   const casualRemaining = Math.max(0, casualRemainingRaw);
   const sickRemaining = Math.max(0, sickRemainingRaw);
-  const lossOfPayCount = selectedMonthSummary?.lopDays ?? state.daySummaries.filter((item) => item.isPaidLeave && item.paidLeaveType === "lop").length;
+  const lossOfPayCount =
+    selectedMonthSummary?.lopDays ??
+    state.daySummaries.filter((item) => item.isPaidLeave && item.paidLeaveType === "lop").length;
   const hasLeaveConflict = casualRemainingRaw < 0 || sickRemainingRaw < 0;
 
   useEffect(() => {
@@ -106,13 +102,15 @@ export function MonthlyListSubView({
     setLeaveModalVisible(false);
   };
 
+  const cardBg = darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest;
+
   return (
     <View style={styles.container}>
       <Animated.View
         style={[
           styles.animatedWrap,
           {
-            backgroundColor: tokens.colors.background.primary,
+            backgroundColor: tokens.colors.surface,
             opacity: monthAnim,
             transform: [
               {
@@ -126,104 +124,160 @@ export function MonthlyListSubView({
         ]}
       >
         <View style={styles.headerBlock}>
-          <Text style={[styles.headerTitle, { color: tokens.colors.text.primary }]}>Report Summary</Text>
-          <Text style={[styles.headerSubtitle, { color: tokens.colors.text.secondary }]}>{summarySubtitle}</Text>
+          <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>Report Summary</Text>
+          <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>{summarySubtitle}</Text>
         </View>
-        <View style={[styles.filterRow, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.border }]}>
-          <View style={styles.filterTextWrap}>
-            <Text style={[styles.filterTitle, { color: tokens.colors.text.primary }]}>Hide WFH</Text>
-            <Text style={[styles.filterSubtitle, { color: tokens.colors.text.secondary }]}>Show in-office days and hours only</Text>
-          </View>
-          <Switch value={excludeWorkFromHome} onValueChange={setExcludeWorkFromHome} />
-        </View>
+
         {daysNeedingPrimary.length > 0 ? (
-          <View style={[styles.warningCard, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.danger }]}>
-            <Text style={[styles.warningTitle, { color: tokens.colors.danger }]}>Primary session needed</Text>
-            <Text style={[styles.warningText, { color: tokens.colors.text.secondary }]}>
+          <View
+            style={[
+              styles.warningCard,
+              {
+                backgroundColor: tokens.colors.errorContainer,
+                borderColor: tokens.colors.danger,
+                borderRadius: tokens.radius.card,
+              },
+            ]}
+          >
+            <Text style={[tokens.typography.badge, { color: tokens.colors.onErrorContainer, fontSize: 13 }]}>
+              Primary session needed
+            </Text>
+            <Text style={[tokens.typography.bodySm, { color: tokens.colors.onErrorContainer }]}>
               {daysNeedingPrimary.length} day{daysNeedingPrimary.length === 1 ? "" : "s"} in this month need a primary session. Until that is set, totals can look incomplete.
             </Text>
           </View>
         ) : null}
+
         {hasLeaveConflict ? (
-          <View style={[styles.warningCard, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.warning }]}>
-            <Text style={[styles.warningTitle, { color: tokens.colors.warning }]}>Leave count conflict</Text>
-            <Text style={[styles.warningText, { color: tokens.colors.text.secondary }]}>
+          <View
+            style={[
+              styles.warningCard,
+              {
+                backgroundColor: tokens.colors.warningContainer,
+                borderColor: tokens.colors.warning,
+                borderRadius: tokens.radius.card,
+              },
+            ]}
+          >
+            <Text style={[tokens.typography.badge, { color: tokens.colors.onWarningContainer, fontSize: 13 }]}>
+              Leave count conflict
+            </Text>
+            <Text style={[tokens.typography.bodySm, { color: tokens.colors.onWarningContainer }]}>
               Annual leave settings are below the leave already used. Update the leave counts to resolve this.
             </Text>
           </View>
         ) : null}
+
         <View style={styles.statsGrid}>
-          <View style={[styles.statCard, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.border }]}>
-            <Text style={[styles.statValue, { color: tokens.colors.text.primary }]}>{totalWorkedValue}</Text>
-            <Text style={[styles.statLabel, { color: tokens.colors.text.secondary }]}>Total worked</Text>
-          </View>
-          <View style={[styles.statCard, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.border }]}>
-            <Text style={[styles.statValue, { color: tokens.colors.text.primary }]}>{daysPresentValue}</Text>
-            <Text style={[styles.statLabel, { color: tokens.colors.text.secondary }]}>Days present</Text>
+          <View
+            style={[
+              styles.statCard,
+              { backgroundColor: cardBg, borderColor: tokens.colors.outlineVariant, borderRadius: tokens.radius.card },
+            ]}
+          >
+            <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Total worked</Text>
+            <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>{totalWorkedValue}</Text>
           </View>
           <View
             style={[
               styles.statCard,
-              styles.highlightCard,
+              { backgroundColor: cardBg, borderColor: tokens.colors.outlineVariant, borderRadius: tokens.radius.card },
+            ]}
+          >
+            <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Days present</Text>
+            <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>{daysPresentValue}</Text>
+          </View>
+          <View
+            style={[
+              styles.statCard,
               {
-                backgroundColor: tokens.colors.background.secondary,
-                borderColor: netSec >= 0 ? tokens.colors.success : tokens.colors.warning,
+                backgroundColor: cardBg,
+                borderColor: isFutureMonth
+                  ? tokens.colors.outlineVariant
+                  : netSec >= 0
+                    ? tokens.colors.success
+                    : tokens.colors.warning,
+                borderRadius: tokens.radius.card,
               },
             ]}
           >
-            <Text style={[styles.statValue, { color: isFutureMonth ? tokens.colors.text.primary : netSec >= 0 ? tokens.colors.success : tokens.colors.warning }]}>
+            <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Month net balance</Text>
+            <Text
+              style={[
+                tokens.typography.monoMd,
+                {
+                  color: isFutureMonth
+                    ? tokens.colors.onSurface
+                    : netSec >= 0
+                      ? tokens.colors.success
+                      : tokens.colors.warning,
+                },
+              ]}
+            >
               {monthNetValue}
             </Text>
-            <Text style={[styles.statLabel, { color: tokens.colors.text.secondary }]}>Month net balance</Text>
           </View>
-          <View style={[styles.statCard, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.border }]}>
-            <Text style={[styles.statValue, { color: tokens.colors.text.primary }]}>{isFutureMonth ? EMPTY_VALUE : String(lossOfPayCount)}</Text>
-            <Text style={[styles.statLabel, { color: tokens.colors.text.secondary }]}>Loss of pay</Text>
-          </View>
-          <Pressable
-            onPress={() => setLeaveModalVisible(true)}
-            style={[styles.statCard, styles.wideStatCard, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.accent }]}
+          <View
+            style={[
+              styles.statCard,
+              { backgroundColor: cardBg, borderColor: tokens.colors.outlineVariant, borderRadius: tokens.radius.card },
+            ]}
           >
-            {isPastMonth ? (
-              <>
-                <Text style={[styles.leaveLine, { color: tokens.colors.text.primary }]}>
-                  Casual taken {formatLeaveAmount(monthCasualTaken)}
-                </Text>
-                <Text style={[styles.leaveLine, { color: tokens.colors.text.primary }]}>
-                  Sick taken {formatLeaveAmount(monthSickTaken)}
-                </Text>
-              </>
-            ) : (
-              <View style={styles.leaveSummaryRow}>
-                <View style={styles.leaveSummaryBlock}>
-                  <Text style={[styles.leaveLine, { color: tokens.colors.text.primary }]}>
-                    Casual left {formatLeaveAmount(casualRemaining)}
-                  </Text>
-                  <Text style={[styles.leaveTakenLine, { color: tokens.colors.text.secondary }]}>
-                    Taken this month {formatLeaveAmount(monthCasualTaken)}
-                  </Text>
-                </View>
-                <View style={styles.leaveSummaryBlock}>
-                  <Text style={[styles.leaveLine, { color: tokens.colors.text.primary }]}>
-                    Sick left {formatLeaveAmount(sickRemaining)}
-                  </Text>
-                  <Text style={[styles.leaveTakenLine, { color: tokens.colors.text.secondary }]}>
-                    Taken this month {formatLeaveAmount(monthSickTaken)}
-                  </Text>
-                </View>
-              </View>
-            )}
-            <Text style={[styles.statLabel, { color: tokens.colors.text.secondary }]}>Leave indicator</Text>
-          </Pressable>
+            <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Loss of pay</Text>
+            <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>
+              {isFutureMonth ? EMPTY_VALUE : `${lossOfPayCount} day${lossOfPayCount === 1 ? "" : "s"}`}
+            </Text>
+          </View>
         </View>
 
-        <View style={styles.sectionGap} />
+        <Pressable
+          onPress={() => setLeaveModalVisible(true)}
+          style={[
+            styles.leaveCard,
+            {
+              backgroundColor: cardBg,
+              borderColor: tokens.colors.outlineVariant,
+              borderRadius: tokens.radius.card,
+            },
+          ]}
+        >
+          <View style={styles.leaveCardBody}>
+            <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>Leave Indicator</Text>
+            {isPastMonth ? (
+              <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
+                {formatLeaveAmount(monthCasualTaken)} Casual taken · {formatLeaveAmount(monthSickTaken)} Sick taken
+              </Text>
+            ) : (
+              <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
+                {formatLeaveAmount(casualRemaining)} Casual · {formatLeaveAmount(sickRemaining)} Sick remaining
+              </Text>
+            )}
+          </View>
+          <Feather name="chevron-right" size={20} color={tokens.colors.outline} />
+        </Pressable>
+
         <View style={styles.headerBlock}>
-          <Text style={[styles.headerTitle, { color: tokens.colors.text.primary }]}>Daily Sessions</Text>
-          <Text style={[styles.headerSubtitle, { color: tokens.colors.text.secondary }]}>Punch, break, and balance details</Text>
+          <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>Daily Sessions</Text>
+          <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
+            Punch, break, and balance details
+          </Text>
         </View>
+
         {visibleDays.length === 0 ? (
-          <Text style={{ color: tokens.colors.text.secondary }}>No sessions found for this month.</Text>
+          <View
+            style={[
+              styles.emptyCard,
+              {
+                backgroundColor: cardBg,
+                borderColor: tokens.colors.outlineVariant,
+                borderRadius: tokens.radius.card,
+              },
+            ]}
+          >
+            <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
+              No sessions found for this month.
+            </Text>
+          </View>
         ) : (
           visibleDays.map((day) => {
             const isActiveDay = day.sessions.some((session) => !session.punch_out);
@@ -231,36 +285,44 @@ export function MonthlyListSubView({
               ? getLeaveTypeLabel(day.paidLeaveType ?? "paid")
               : isActiveDay
                 ? "Active"
-                : day.isWorkFromHome
-                  ? "WFH credit"
-                  : day.overtimeSec > 0
-                    ? `Credit ${formatSignedDuration(day.overtimeSec)}`
-                    : day.shortfallSec > 0
-                      ? `Shortage ${formatSignedDuration(-day.shortfallSec)}`
-                      : "Target Met";
+                : day.overtimeSec > 0
+                  ? `Credit ${formatSignedDuration(day.overtimeSec)}`
+                  : day.shortfallSec > 0
+                    ? `Shortage ${formatSignedDuration(-day.shortfallSec)}`
+                    : "Target Met";
             const dayStatusColor = isActiveDay
-              ? "#06B6D4"
-            : day.isPaidLeave
+              ? tokens.colors.accent
+              : day.isPaidLeave
                 ? getLeaveTypeColor(day.paidLeaveType ?? "paid")
-                : day.isWorkFromHome
-                  ? tokens.colors.mutedTeal
-              : day.overtimeSec > 0
-                ? tokens.colors.success
-                : day.shortfallSec > 0
-                  ? tokens.colors.warning
-                  : tokens.colors.text.secondary;
+                : day.overtimeSec > 0
+                  ? tokens.colors.success
+                  : day.shortfallSec > 0
+                    ? tokens.colors.warning
+                    : tokens.colors.onSurfaceVariant;
 
             return (
-              <View key={day.date} style={[styles.dayBlock, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.border }]}>
+              <View
+                key={day.date}
+                style={[
+                  styles.dayBlock,
+                  {
+                    backgroundColor: cardBg,
+                    borderColor: tokens.colors.outlineVariant,
+                    borderRadius: tokens.radius.card,
+                  },
+                ]}
+              >
                 <View style={styles.dayHeader}>
-                  <Text style={[styles.dayTitle, { color: tokens.colors.text.primary }]}>{day.date}</Text>
-                  <Text style={{ color: dayStatusColor }}>{dayStatus}</Text>
+                  <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>
+                    {formatDateLabel(day.date)}
+                  </Text>
+                  <Text style={[tokens.typography.badge, { color: dayStatusColor }]}>{dayStatus}</Text>
                 </View>
-                <Text style={{ color: tokens.colors.text.secondary }}>
-                  Total worked {formatCompactDuration(day.totalWorkingHoursSec)} | Month running total {formatCompactDuration(day.monthRunningTotalSec)}
+                <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
+                  Worked {formatCompactDuration(day.totalWorkingHoursSec)} · Running {formatCompactDuration(day.monthRunningTotalSec)}
                 </Text>
                 {day.sessions.length > 0 && !day.primarySession ? (
-                  <Text style={{ color: tokens.colors.danger, fontWeight: "600" }}>
+                  <Text style={[tokens.typography.badge, { color: tokens.colors.danger }]}>
                     No Primary. Choose the main session for this day.
                   </Text>
                 ) : null}
@@ -270,7 +332,11 @@ export function MonthlyListSubView({
                     session={session}
                     onEdit={() => onEditSession(session.id)}
                     onDelete={() => onDeleteSession(session.id)}
-                    onSetPrimary={session.is_primary ? undefined : () => void actions.handleSetPrimarySession(day.date, session.id)}
+                    onSetPrimary={
+                      session.is_primary
+                        ? undefined
+                        : () => void actions.handleSetPrimarySession(day.date, session.id)
+                    }
                   />
                 ))}
               </View>
@@ -278,39 +344,79 @@ export function MonthlyListSubView({
           })
         )}
       </Animated.View>
+
       <CenteredModal visible={leaveModalVisible} onClose={() => setLeaveModalVisible(false)}>
-        <Text style={[styles.modalTitle, { color: tokens.colors.text.primary }]}>Leave Indicator</Text>
-        <View style={[styles.modalSummaryCard, { backgroundColor: tokens.colors.background.secondary, borderColor: hasLeaveConflict ? tokens.colors.warning : tokens.colors.border }]}>
-          <Text style={[styles.modalSummaryLine, { color: tokens.colors.text.primary }]}>
+        <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>Leave Indicator</Text>
+        <View
+          style={[
+            styles.modalSummaryCard,
+            {
+              backgroundColor: hasLeaveConflict
+                ? tokens.colors.warningContainer
+                : darkMode
+                  ? tokens.colors.surfaceContainer
+                  : tokens.colors.surfaceLow,
+              borderColor: hasLeaveConflict ? tokens.colors.warning : tokens.colors.outlineVariant,
+              borderRadius: tokens.radius.sm,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              tokens.typography.monoSm,
+              { color: hasLeaveConflict ? tokens.colors.onWarningContainer : tokens.colors.onSurface },
+            ]}
+          >
             Casual left {formatLeaveAmount(casualRemaining)}
           </Text>
-          <Text style={[styles.modalSummaryLine, { color: tokens.colors.text.primary }]}>
+          <Text
+            style={[
+              tokens.typography.monoSm,
+              { color: hasLeaveConflict ? tokens.colors.onWarningContainer : tokens.colors.onSurface },
+            ]}
+          >
             Sick left {formatLeaveAmount(sickRemaining)}
           </Text>
           {hasLeaveConflict ? (
-            <Text style={[styles.modalSummaryNote, { color: tokens.colors.warning }]}>
+            <Text style={[tokens.typography.bodySm, { color: tokens.colors.onWarningContainer }]}>
               Increase the annual leave counts to match the leave already used.
             </Text>
           ) : null}
         </View>
         <View style={styles.modalFieldGroup}>
-          <Text style={[styles.modalLabel, { color: tokens.colors.text.secondary }]}>Annual Casual Leaves</Text>
+          <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Annual Casual Leaves</Text>
           <TextInput
             value={casualDraft}
             onChangeText={setCasualDraft}
             keyboardType="number-pad"
-            selectionColor={tokens.colors.accent}
-            style={[styles.modalInput, { backgroundColor: tokens.colors.background.tertiary, borderColor: tokens.colors.border, color: tokens.colors.text.primary }]}
+            selectionColor={tokens.colors.primary}
+            style={[
+              styles.modalInput,
+              {
+                backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
+                borderColor: tokens.colors.outlineVariant,
+                borderRadius: tokens.radius.input,
+                color: tokens.colors.onSurface,
+              },
+            ]}
           />
         </View>
         <View style={styles.modalFieldGroup}>
-          <Text style={[styles.modalLabel, { color: tokens.colors.text.secondary }]}>Annual Sick Leaves</Text>
+          <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Annual Sick Leaves</Text>
           <TextInput
             value={sickDraft}
             onChangeText={setSickDraft}
             keyboardType="number-pad"
-            selectionColor={tokens.colors.accent}
-            style={[styles.modalInput, { backgroundColor: tokens.colors.background.tertiary, borderColor: tokens.colors.border, color: tokens.colors.text.primary }]}
+            selectionColor={tokens.colors.primary}
+            style={[
+              styles.modalInput,
+              {
+                backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
+                borderColor: tokens.colors.outlineVariant,
+                borderRadius: tokens.radius.input,
+                color: tokens.colors.onSurface,
+              },
+            ]}
           />
         </View>
         <View style={styles.modalFooter}>
@@ -324,58 +430,19 @@ export function MonthlyListSubView({
 
 const styles = StyleSheet.create({
   container: {
-    gap: 14,
+    gap: 12,
+  },
+  animatedWrap: {
+    gap: 12,
   },
   headerBlock: {
-    gap: 3,
-    paddingBottom: 2,
+    gap: 2,
   },
   warningCard: {
-    borderRadius: 14,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 3,
-  },
-  warningTitle: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  warningText: {
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  animatedWrap: {
-    gap: 14,
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-  },
-  headerSubtitle: {
-    fontSize: 12,
-  },
-  filterRow: {
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-  },
-  filterTextWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  filterTitle: {
-    fontSize: 12.5,
-    fontWeight: "700",
-  },
-  filterSubtitle: {
-    fontSize: 11.5,
-    lineHeight: 15,
   },
   statsGrid: {
     flexDirection: "row",
@@ -383,48 +450,29 @@ const styles = StyleSheet.create({
     gap: 8,
     justifyContent: "space-between",
   },
-  sectionGap: {
-    height: 6,
-  },
   statCard: {
     width: "48.5%",
-    borderRadius: 16,
     borderWidth: 1,
-    padding: 11,
-    gap: 3,
+    padding: 12,
+    gap: 4,
   },
-  wideStatCard: {
-    width: "100%",
-  },
-  highlightCard: {
-    borderWidth: 1.5,
-  },
-  statValue: {
-    fontSize: 18,
-    fontWeight: "700",
-  },
-  statLabel: {
-    fontSize: 11.5,
-    fontWeight: "500",
-  },
-  leaveLine: {
-    fontSize: 14.5,
-    fontWeight: "700",
-  },
-  leaveTakenLine: {
-    fontSize: 11.5,
-    lineHeight: 15,
-  },
-  leaveSummaryRow: {
+  leaveCard: {
+    borderWidth: 1,
+    padding: 14,
     flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     gap: 12,
   },
-  leaveSummaryBlock: {
+  leaveCardBody: {
     flex: 1,
     gap: 2,
   },
+  emptyCard: {
+    borderWidth: 1,
+    padding: 16,
+  },
   dayBlock: {
-    borderRadius: 16,
     borderWidth: 1,
     padding: 12,
     gap: 8,
@@ -435,40 +483,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
-  dayTitle: {
-    fontWeight: "700",
-    fontSize: 15,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-  },
   modalFieldGroup: {
     gap: 6,
   },
   modalSummaryCard: {
-    borderRadius: 12,
     borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 3,
-  },
-  modalSummaryLine: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  modalSummaryNote: {
-    fontSize: 11.5,
-    lineHeight: 15,
-    marginTop: 2,
-  },
-  modalLabel: {
-    fontSize: 13,
-    fontWeight: "600",
+    padding: 12,
+    gap: 4,
   },
   modalInput: {
     minHeight: 42,
-    borderRadius: 10,
     borderWidth: 1,
     paddingHorizontal: 12,
   },

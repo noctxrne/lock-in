@@ -11,6 +11,8 @@ export const AuditRow = memo(function AuditRow({ item }: { item: AuditLogRecord 
   const [expanded, setExpanded] = useState(false);
   const { state } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
+  const darkMode = state.settings.darkMode;
+
   const tone =
     item.event_type.includes("DELETE")
       ? "danger"
@@ -18,28 +20,73 @@ export const AuditRow = memo(function AuditRow({ item }: { item: AuditLogRecord 
         ? "warning"
         : item.event_type.includes("PRIMARY")
           ? "purple"
-          : item.event_type.includes("BREAK")
-            ? "default"
-            : "accent";
+          : item.event_type.includes("BREAK_OUT") || item.event_type.includes("PUNCH_OUT")
+            ? "success"
+            : item.event_type.includes("BREAK")
+              ? "default"
+              : "accent";
+
+  const hasDiff = Boolean(item.old_value || item.new_value);
 
   return (
-    <Pressable onPress={() => setExpanded((current) => !current)} style={[styles.card, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.border }]}>
+    <Pressable
+      onPress={() => {
+        if (hasDiff) {
+          setExpanded((current) => !current);
+        }
+      }}
+      style={[
+        styles.card,
+        {
+          backgroundColor: darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest,
+          borderColor: tokens.colors.outlineVariant,
+          borderRadius: tokens.radius.card,
+        },
+      ]}
+    >
       <View style={styles.row}>
-        <View style={styles.eventWrap}>
-          <Feather
-            name={item.event_type.includes("BREAK") ? "pause-circle" : item.event_type.includes("DELETE") ? "trash-2" : item.event_type.includes("EDIT") ? "edit-3" : "clock"}
-            size={16}
-            color={tokens.colors.text.secondary}
-          />
-          <Badge label={item.event_type} tone={tone as never} />
+        <Badge label={item.event_type} tone={tone} />
+        <View style={styles.rightMeta}>
+          <Text style={[tokens.typography.monoSm, { color: tokens.colors.outline }]}>
+            {formatDateTime(item.timestamp)}
+          </Text>
+          {hasDiff ? (
+            <Feather
+              name={expanded ? "chevron-up" : "chevron-down"}
+              size={14}
+              color={tokens.colors.outline}
+            />
+          ) : null}
         </View>
-        <Text style={[styles.timestamp, { color: tokens.colors.text.secondary }]}>{formatDateTime(item.timestamp)}</Text>
       </View>
-      <Text style={[styles.description, { color: tokens.colors.text.primary }]}>{item.description}</Text>
-      {expanded && (item.old_value || item.new_value) ? (
-        <View style={[styles.diff, { backgroundColor: tokens.colors.background.tertiary }]}>
-          {item.old_value ? <Text style={{ color: tokens.colors.text.secondary }}>Before: {item.old_value}</Text> : null}
-          {item.new_value ? <Text style={{ color: tokens.colors.text.secondary }}>After: {item.new_value}</Text> : null}
+
+      <Text style={[tokens.typography.body, { color: tokens.colors.onSurface }]}>
+        {item.description}
+      </Text>
+
+      {expanded && hasDiff ? (
+        <View
+          style={[
+            styles.diff,
+            {
+              backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
+              borderColor: tokens.colors.outlineVariant,
+              borderRadius: tokens.radius.sm,
+            },
+          ]}
+        >
+          {item.old_value ? (
+            <View style={styles.diffBlock}>
+              <Text style={[tokens.typography.badge, { color: tokens.colors.onSurfaceVariant }]}>Before</Text>
+              <Text style={[tokens.typography.monoSm, { color: tokens.colors.onSurface }]}>{item.old_value}</Text>
+            </View>
+          ) : null}
+          {item.new_value ? (
+            <View style={styles.diffBlock}>
+              <Text style={[tokens.typography.badge, { color: tokens.colors.onSurfaceVariant }]}>After</Text>
+              <Text style={[tokens.typography.monoSm, { color: tokens.colors.onSurface }]}>{item.new_value}</Text>
+            </View>
+          ) : null}
         </View>
       ) : null}
     </Pressable>
@@ -48,10 +95,9 @@ export const AuditRow = memo(function AuditRow({ item }: { item: AuditLogRecord 
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 16,
     borderWidth: 1,
     padding: 16,
-    gap: 10,
+    gap: 8,
   },
   row: {
     flexDirection: "row",
@@ -59,22 +105,18 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
-  eventWrap: {
+  rightMeta: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-  },
-  timestamp: {
-    fontSize: 12,
-    flex: 1,
-    textAlign: "right",
-  },
-  description: {
-    lineHeight: 22,
+    gap: 6,
+    flexShrink: 1,
   },
   diff: {
-    borderRadius: 10,
-    padding: 12,
-    gap: 8,
+    borderWidth: 1,
+    padding: 10,
+    gap: 6,
+  },
+  diffBlock: {
+    gap: 2,
   },
 });

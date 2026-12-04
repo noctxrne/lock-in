@@ -1,5 +1,5 @@
 export const motion = {
-  quick: 150,
+  quick: 100,
   regular: 200,
   modal: 250,
 };

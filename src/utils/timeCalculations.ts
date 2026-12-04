@@ -139,9 +139,20 @@ export function calculateSessionMetrics({
   };
 }
 
-export function shouldAutoPunchOut(sessionDate: string, settings: Settings, now = new Date()) {
+export function shouldAutoPunchOut(
+  sessionDate: string,
+  settings: Settings,
+  now = new Date(),
+  punchIn?: string | null,
+) {
+  if (getTodayDateKey(now) > sessionDate) {
+    return true;
+  }
   const workEnd = toDateTimeOnDate(sessionDate, settings.workEndTime);
-  return now.getTime() >= workEnd.getTime() || getTodayDateKey(now) > sessionDate;
+  if (punchIn && parseLocalDateTime(punchIn).getTime() >= workEnd.getTime()) {
+    return false;
+  }
+  return now.getTime() >= workEnd.getTime();
 }
 
 export function getBreakRemainingSec(usedSec: number, settings: Settings, isHalfDay = false) {

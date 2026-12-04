@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Animated, PanResponder, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Animated, PanResponder, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AppHeader } from "@/components/AppHeader";
 import { CenteredModal } from "@/components/CenteredModal";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MonthNavigator } from "@/components/MonthNavigator";
@@ -168,11 +169,41 @@ export function HistoryScreen() {
     ? "Tap to jump to a date"
     : "Tap to jump to a month";
 
-  const handleDeleteSession = (sessionId: number) => {
-    Alert.alert("Delete session", "This will remove the session and its breaks.", [
+  const confirmAction = (
+    title: string,
+    message: string,
+    confirmText: string,
+    onConfirm: () => void,
+    destructive = false,
+  ) => {
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      if (window.confirm(`${title}\n\n${message}`)) {
+        onConfirm();
+      }
+      return;
+    }
+    Alert.alert(title, message, [
       { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: () => void actions.handleDeleteSession(sessionId) },
+      { text: confirmText, style: destructive ? "destructive" : "default", onPress: onConfirm },
     ]);
+  };
+
+  const notifyMessage = (title: string, message: string) => {
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      window.alert(`${title}\n\n${message}`);
+      return;
+    }
+    Alert.alert(title, message);
+  };
+
+  const handleDeleteSession = (sessionId: number) => {
+    confirmAction(
+      "Delete session",
+      "This will remove the session and its breaks.",
+      "Delete",
+      () => void actions.handleDeleteSession(sessionId),
+      true,
+    );
   };
 
   const handleCreateSessionSave = async (payload: {
@@ -192,32 +223,24 @@ export function HistoryScreen() {
       ? getLeaveTypeLabel(daySummary.paidLeaveType)
       : null;
     if (creditLabel) {
-      Alert.alert(
+      confirmAction(
         `This date is marked as ${creditLabel}`,
-        `Choose one: keep ${creditLabel} or remove it and add the session. Both cannot co-exist.`,
-        [
-          { text: `Keep ${creditLabel}`, style: "cancel" },
-          {
-            text: "Remove and Add Session",
-            onPress: () => {
-              void (async () => {
-                if (daySummary?.isPaidLeave) {
-                  await actions.handleUnmarkPaidLeave(targetDate);
-                }
-                if (daySummary?.isWorkFromHome) {
-                  await actions.handleUnmarkWorkFromHome(targetDate);
-                }
-                await actions.handleCreateManualSession({
-                  date: targetDate,
-                  punchIn: payload.punchIn,
-                  punchOut: targetPunchOut,
-                  breaks: payload.breaks,
-                });
-                setCreateDate(null);
-              })();
-            },
-          },
-        ],
+        `Choose OK to remove ${creditLabel} and add the session, or Cancel to keep ${creditLabel}.`,
+        "Remove and Add Session",
+        () => {
+          void (async () => {
+            if (daySummary?.isPaidLeave) {
+              await actions.handleUnmarkPaidLeave(targetDate);
+            }
+            await actions.handleCreateManualSession({
+              date: targetDate,
+              punchIn: payload.punchIn,
+              punchOut: targetPunchOut,
+              breaks: payload.breaks,
+            });
+            setCreateDate(null);
+          })();
+        },
       );
       return;
     }
@@ -260,62 +283,53 @@ export function HistoryScreen() {
       const today = new Date();
       const currentDateKey = getTodayDateKey(today);
       if (targetDate !== currentDateKey) {
-        Alert.alert("Active session must be today", "Only a session on today’s date can be made active.");
+        notifyMessage("Active session must be today", "Only a session on today’s date can be made active.");
         return;
       }
 
       if (parseLocalDateTime(payload.punchIn) > today) {
-        Alert.alert("Punch in time is in the future", "An active session must start at or before the current time.");
+        notifyMessage("Punch in time is in the future", "An active session must start at or before the current time.");
         return;
       }
 
       const workStart = parseLocalDateTime(`${targetDate}T${state.settings.workStartTime}:00`);
       const workEnd = parseLocalDateTime(`${targetDate}T${state.settings.workEndTime}:00`);
       if (today < workStart || today > workEnd) {
-        Alert.alert("Outside working hours", "This session cannot be made active because the current time is outside the configured working hours.");
+        notifyMessage("Outside working hours", "This session cannot be made active because the current time is outside the configured working hours.");
         return;
       }
 
       if (state.activeSession) {
-        Alert.alert(
+        confirmAction(
           "Another active session exists",
-          "Only one session can stay active. Do you want to keep the current active session or switch to this new one?",
-          [
-            { text: "Keep Current Active", style: "cancel" },
-            {
-              text: "Switch to New Active",
-              onPress: () => {
-                void (async () => {
-                  await actions.handlePunchOut();
-                  if (state.sessions.filter((session) => session.date === createDate).length > 0) {
-                    Alert.alert(
-                      "This day already has sessions",
-                      "Create this new active session and then choose which session should stay primary?",
-                      [
-                        { text: "Cancel", style: "cancel" },
-                        { text: "Continue", onPress: () => void continueCreate() },
-                      ],
-                    );
-                    return;
-                  }
-                  await continueCreate();
-                })();
-              },
-            },
-          ],
+          "Only one session can stay active. Switch to this new active session?",
+          "Switch to New Active",
+          () => {
+            void (async () => {
+              await actions.handlePunchOut();
+              if (state.sessions.filter((session) => session.date === createDate).length > 0) {
+                confirmAction(
+                  "This day already has sessions",
+                  "Create this new active session and then choose which session should stay primary?",
+                  "Continue",
+                  () => void continueCreate(),
+                );
+                return;
+              }
+              await continueCreate();
+            })();
+          },
         );
         return;
       }
     }
 
-      if (state.sessions.filter((session) => session.date === createDate).length > 0) {
-        Alert.alert(
-          "This day already has sessions",
-          "Create another session for this day and then choose which session should stay primary?",
-        [
-          { text: "Cancel", style: "cancel" },
-          { text: "Continue", onPress: () => void continueCreate() },
-        ],
+    if (state.sessions.filter((session) => session.date === createDate).length > 0) {
+      confirmAction(
+        "This day already has sessions",
+        "Create another session for this day and then choose which session should stay primary?",
+        "Continue",
+        () => void continueCreate(),
       );
       return;
     }
@@ -364,92 +378,35 @@ export function HistoryScreen() {
     });
   };
 
-  const handleMarkWorkFromHome = (date: string) => {
-    const daySummary = getDaySummary(date);
-    if (daySummary?.isWorkFromHome) {
-      void actions.handleUnmarkWorkFromHome(date);
-      return;
-    }
-
-    if (daySummary?.isPaidLeave) {
-      Alert.alert(
-        `This date is already ${getLeaveTypeLabel(daySummary.paidLeaveType ?? "paid").toLowerCase()}`,
-        "Do you want to keep that leave type or switch this date to work from home?",
-        [
-          { text: "Keep Leave", style: "cancel" },
-          {
-            text: "Switch to Work From Home",
-            onPress: () => {
-              void actions.handleMarkWorkFromHome(date);
-            },
-          },
-        ],
-      );
-      return;
-    }
-
-    void actions.handleMarkWorkFromHome(date);
-  };
-
   const handleAssignDayType = (date: string) => {
     setDayTypeModalDate(date);
   };
 
-  const applyDayType = (date: string, leaveType: LeaveType | "wfh" | "clear") => {
+  const applyDayType = (date: string, leaveType: LeaveType | "clear") => {
     const daySummary = getDaySummary(date);
     if (leaveType === "clear") {
       if (daySummary?.isPaidLeave) {
         void actions.handleUnmarkPaidLeave(date);
-      } else if (daySummary?.isWorkFromHome) {
-        void actions.handleUnmarkWorkFromHome(date);
       }
-      return;
-    }
-    if (leaveType === "wfh") {
-      handleMarkWorkFromHome(date);
       return;
     }
 
     const applyLeave = (leaveType: LeaveType) => {
       const summary = getDaySummary(date);
       if (summary?.sessions.length) {
-        Alert.alert(
+        confirmAction(
           "This date already has a session",
-          "Choose one: keep the session or replace it with this day type.",
-          [
-            { text: "Keep Session", style: "cancel" },
-            {
-              text: "Replace Session",
-              style: "destructive",
-              onPress: () => {
-                void (async () => {
-                  for (const session of summary.sessions) {
-                    await actions.handleDeleteSession(session.id);
-                  }
-                  if (summary.isWorkFromHome) {
-                    await actions.handleUnmarkWorkFromHome(date);
-                  }
-                  await actions.handleMarkPaidLeave(date, leaveType);
-                })();
-              },
-            },
-          ],
-        );
-        return;
-      }
-      if (summary?.isWorkFromHome) {
-        Alert.alert(
-          "This date is already work from home",
-          "Switch this date to the new day type?",
-          [
-            { text: "Keep WFH", style: "cancel" },
-            {
-              text: "Switch",
-              onPress: () => {
-                void actions.handleMarkPaidLeave(date, leaveType);
-              },
-            },
-          ],
+          "Replace the existing session with this day type?",
+          "Replace Session",
+          () => {
+            void (async () => {
+              for (const session of summary.sessions) {
+                await actions.handleDeleteSession(session.id);
+              }
+              await actions.handleMarkPaidLeave(date, leaveType);
+            })();
+          },
+          true,
         );
         return;
       }
@@ -459,12 +416,13 @@ export function HistoryScreen() {
   };
 
   return (
-    <SafeAreaView edges={["top"]} style={[styles.screen, { backgroundColor: tokens.colors.background.primary }]}>
-      <View style={[styles.topRail, { backgroundColor: tokens.colors.background.primary }]}>
+    <SafeAreaView edges={["top"]} style={[styles.screen, { backgroundColor: tokens.colors.surface }]}>
+      <AppHeader title="Timeline" />
+      <View style={[styles.topRail, { backgroundColor: tokens.colors.surface }]}>
         <View style={styles.stickyWrap}>
           <SegmentedControl options={["Calendar", "Report"]} value={view} onChange={animateToView} />
         </View>
-        <View style={[styles.stickyWrap, styles.navigatorWrap]}>
+        <View style={styles.navigatorWrap}>
           <MonthNavigator
             label={navigatorLabel}
             helperLabel={navigatorHelper}
@@ -497,7 +455,7 @@ export function HistoryScreen() {
             >
               <View style={{ width: bodyWidth }}>
                 <ScrollView
-                  style={{ backgroundColor: tokens.colors.background.primary }}
+                  style={{ backgroundColor: tokens.colors.surface }}
                   contentContainerStyle={styles.content}
                   showsVerticalScrollIndicator={false}
                   {...panResponder.panHandlers}
@@ -515,7 +473,7 @@ export function HistoryScreen() {
               </View>
               <View style={{ width: bodyWidth }}>
                 <ScrollView
-                  style={{ backgroundColor: tokens.colors.background.primary }}
+                  style={{ backgroundColor: tokens.colors.surface }}
                   contentContainerStyle={styles.content}
                   showsVerticalScrollIndicator={false}
                   {...panResponder.panHandlers}
@@ -631,16 +589,7 @@ export function HistoryScreen() {
             setDayTypeModalDate(null);
             applyDayType(dayTypeModalDate, "lop");
           }} />
-          {dayTypeModalDate && !getDaySummary(dayTypeModalDate)?.isWorkFromHome ? (
-            <PunchButton size="compact" label="Work From Home" variant="secondary" onPress={() => {
-              if (!dayTypeModalDate) {
-                return;
-              }
-              setDayTypeModalDate(null);
-              applyDayType(dayTypeModalDate, "wfh");
-            }} />
-          ) : null}
-          {dayTypeModalDate && (getDaySummary(dayTypeModalDate)?.isPaidLeave || getDaySummary(dayTypeModalDate)?.isWorkFromHome) ? (
+          {dayTypeModalDate && getDaySummary(dayTypeModalDate)?.isPaidLeave ? (
             <PunchButton size="compact" label="Clear Day Type" onPress={() => {
               if (!dayTypeModalDate) {
                 return;
@@ -661,16 +610,18 @@ const styles = StyleSheet.create({
   },
 
   topRail: {
-    paddingHorizontal: 12,
-    paddingTop: 6,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 6,
+    gap: 8,
   },
 
   stickyWrap: {
-    paddingBottom: 6,
+    paddingBottom: 0,
   },
 
   navigatorWrap: {
-    marginTop: -2,
+    marginTop: 0,
   },
 
   bodyWrap: {
@@ -688,8 +639,8 @@ const styles = StyleSheet.create({
   },
 
   content: {
-    paddingHorizontal: 12,
-    paddingTop: 8,
+    paddingHorizontal: 16,
+    paddingTop: 6,
     paddingBottom: 28,
   },
   dayTypeModalTitle: {

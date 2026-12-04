@@ -4,16 +4,22 @@ import { Settings } from "@/types";
 import { toDateTimeOnDate } from "./formatters";
 import { getBreakWarningTriggerSec } from "./timeCalculations";
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldPlaySound: false,
-    shouldSetBadge: false,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-});
+if (Platform.OS !== "web") {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldPlaySound: false,
+      shouldSetBadge: false,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    }),
+  });
+}
 
 export async function requestNotificationPermissions() {
+  if (Platform.OS === "web") {
+    return false;
+  }
+
   const current = await Notifications.getPermissionsAsync();
   if (current.granted) {
     return true;
@@ -39,6 +45,10 @@ export async function requestNotificationPermissions() {
 }
 
 export async function scheduleAutoPunchOutNotification(date: string, settings: Settings) {
+  if (Platform.OS === "web") {
+    return null;
+  }
+
   const triggerDate = toDateTimeOnDate(date, settings.workEndTime);
   if (triggerDate <= new Date()) {
     return null;
@@ -63,6 +73,10 @@ export async function scheduleBreakWarningNotification(params: {
   settings: Settings;
   isHalfDay?: boolean;
 }) {
+  if (Platform.OS === "web") {
+    return null;
+  }
+
   const triggerAtUsedSec = getBreakWarningTriggerSec(params.settings, params.isHalfDay);
   if (params.breakUsedSec > triggerAtUsedSec) {
     return null;
@@ -85,5 +99,9 @@ export async function scheduleBreakWarningNotification(params: {
 }
 
 export async function cancelAllLockInNotifications() {
+  if (Platform.OS === "web") {
+    return;
+  }
+
   await Notifications.cancelAllScheduledNotificationsAsync();
 }

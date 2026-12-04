@@ -17,6 +17,7 @@ export function BottomSheet({
   const { state } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
   const insets = useSafeAreaInsets();
+  const darkMode = state.settings.darkMode;
 
   return (
     <Modal animationType="slide" transparent visible={visible} onRequestClose={dismissible ? onClose : undefined}>
@@ -30,13 +31,15 @@ export function BottomSheet({
           style={[
             styles.sheet,
             {
-              backgroundColor: tokens.colors.background.secondary,
-              borderColor: tokens.colors.border,
+              backgroundColor: darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest,
+              borderColor: tokens.colors.outlineVariant,
+              borderTopLeftRadius: tokens.radius.sheet,
+              borderTopRightRadius: tokens.radius.sheet,
               paddingBottom: 16 + insets.bottom,
             },
           ]}
         >
-          <View style={[styles.handle, { backgroundColor: tokens.colors.border }]} />
+          <View style={[styles.handle, { backgroundColor: tokens.colors.outlineVariant }]} />
           {children}
         </View>
       </KeyboardAvoidingView>
@@ -51,11 +54,9 @@ const styles = StyleSheet.create({
   },
   scrim: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.35)",
+    backgroundColor: "rgba(11, 15, 14, 0.45)",
   },
   sheet: {
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
     borderWidth: 1,
     borderBottomWidth: 0,
     padding: 16,
@@ -65,7 +66,7 @@ const styles = StyleSheet.create({
   handle: {
     width: 40,
     height: 4,
-    borderRadius: 2,
+    borderRadius: 999,
     alignSelf: "center",
   },
 });

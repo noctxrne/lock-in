@@ -37,73 +37,72 @@ const CalendarDayCell = memo(function CalendarDayCell({
 
   const hasAnySession = (summary?.sessions.length ?? 0) > 0;
   const hasActiveSession = summary?.sessions.some((item) => !item.punch_out) ?? false;
-  const isOnTarget = hasAnySession
-    && !summary?.primarySession
+  const isNoPrimary = hasAnySession && !summary?.primarySession;
+  const isOnTarget = isNoPrimary
     ? false
     : hasAnySession
       && !hasActiveSession
       && !summary?.isPaidLeave
-      && !summary?.isWorkFromHome
       && !summary?.shortfallSec
       && !summary?.overtimeSec;
-  const cornerMarker = hasAnySession && !summary?.primarySession
+
+  const cornerMarker = isNoPrimary
     ? sessionNonPrimaryIcon
     : summary?.note
       ? noteMarkerIcon
       : null;
-  const statusLabel = hasAnySession && !summary?.primarySession
-    ? "No primary"
+
+  const statusLabel = isNoPrimary
+    ? "!"
     : hasActiveSession
-      ? null
+      ? "Live"
       : summary?.isPaidLeave
         ? getLeaveTypeShortLabel(summary.paidLeaveType ?? "paid")
-        : summary?.isWorkFromHome
-          ? "WFH"
-          : summary?.shortfallSec
-            ? "-SF"
-            : summary?.overtimeSec
-              ? "+OT"
-              : isOnTarget
-                ? "TM"
-                : null;
-  const statusColor = hasAnySession && !summary?.primarySession
-    ? tokens.colors.danger
+        : summary?.shortfallSec
+          ? "-SF"
+          : summary?.overtimeSec
+            ? "+OT"
+            : isOnTarget
+              ? "TM"
+              : null;
+
+  const statusColor = isNoPrimary
+    ? tokens.colors.onErrorContainer
     : hasActiveSession
-      ? "#06B6D4"
+      ? tokens.colors.onAccentContainer
       : summary?.isPaidLeave
         ? getLeaveTypeColor(summary.paidLeaveType ?? "paid")
-        : summary?.isWorkFromHome
-          ? tokens.colors.mutedTeal
-          : summary?.shortfallSec
-            ? tokens.colors.warning
-            : summary?.overtimeSec
-              ? tokens.colors.accent
-              : isOnTarget
-                ? tokens.colors.success
-                : undefined;
-  const tintedBackground = summary?.isPaidLeave
-    ? getLeaveTypeTint(summary.paidLeaveType ?? "paid", darkMode)
-    : hasActiveSession
-      ? darkMode
-        ? "rgba(6, 182, 212, 0.20)"
-        : "rgba(6, 182, 212, 0.12)"
-      : summary?.isWorkFromHome
-        ? darkMode
-          ? "rgba(91, 186, 179, 0.20)"
-          : "rgba(79, 168, 161, 0.14)"
         : summary?.shortfallSec
-          ? darkMode
-            ? "rgba(245, 158, 11, 0.22)"
-            : "rgba(230, 126, 34, 0.14)"
+          ? tokens.colors.onWarningContainer
           : summary?.overtimeSec
-            ? darkMode
-              ? "rgba(91, 159, 232, 0.22)"
-              : "rgba(74, 144, 217, 0.14)"
+            ? tokens.colors.onSuccessContainer
             : isOnTarget
-              ? darkMode
-                ? "rgba(34, 197, 94, 0.18)"
-                : "rgba(34, 197, 94, 0.10)"
-              : "transparent";
+              ? tokens.colors.onSuccessContainer
+              : tokens.colors.onSurface;
+
+  const cellBackground = isNoPrimary
+    ? tokens.colors.errorContainer
+    : hasActiveSession
+      ? tokens.colors.accentContainer
+      : summary?.isPaidLeave
+        ? getLeaveTypeTint(summary.paidLeaveType ?? "paid", darkMode)
+        : summary?.shortfallSec
+          ? tokens.colors.warningContainer
+          : summary?.overtimeSec || isOnTarget
+            ? tokens.colors.successContainer
+            : darkMode
+              ? tokens.colors.surfaceContainer
+              : tokens.colors.surfaceLow;
+
+  const dayTextColor = isNoPrimary
+    ? tokens.colors.onErrorContainer
+    : hasActiveSession
+      ? tokens.colors.onAccentContainer
+      : summary?.shortfallSec
+        ? tokens.colors.onWarningContainer
+        : summary?.overtimeSec || isOnTarget
+          ? tokens.colors.onSuccessContainer
+          : tokens.colors.onSurface;
 
   return (
     <View style={styles.gridCell}>
@@ -111,43 +110,37 @@ const CalendarDayCell = memo(function CalendarDayCell({
         style={[
           styles.dayShell,
           {
-            backgroundColor: selected
-              ? darkMode
-                ? "rgba(91, 159, 232, 0.14)"
-                : "rgba(74, 144, 217, 0.10)"
-              : tintedBackground,
+            backgroundColor: cellBackground,
+            borderRadius: tokens.radius.sm,
             borderColor: selected
-              ? "#111111"
+              ? tokens.colors.primary
               : hasActiveSession
-                ? "rgba(255,255,255,0.55)"
+                ? tokens.colors.accent
                 : "transparent",
-            borderWidth: selected ? 2 : hasActiveSession ? 1.5 : 1.5,
+            borderWidth: selected ? 2 : hasActiveSession ? 1.5 : 1,
             borderStyle: hasActiveSession && !selected ? "dashed" : "solid",
           },
         ]}
         onPress={() => onSelect(date)}
       >
-        <Text style={[styles.dayNumber, { color: tokens.colors.text.primary }]}>{day}</Text>
-
         {cornerMarker ? (
           <Image
             source={cornerMarker}
             style={styles.sessionMark}
             resizeMode="contain"
           />
+        ) : hasActiveSession ? (
+          <View style={[styles.liveDot, { backgroundColor: tokens.colors.primary }]} />
         ) : null}
 
-        {statusLabel ? (
-          <Text style={[styles.statusChip, { color: statusColor }]}>{statusLabel}</Text>
-        ) : null}
+        <Text style={[tokens.typography.monoSm, { color: dayTextColor }]}>
+          {String(day).padStart(2, "0")}
+        </Text>
 
         {statusLabel ? (
-          <View
-            style={[
-              styles.barIndicator,
-              { backgroundColor: statusColor ?? tokens.colors.border },
-            ]}
-          />
+          <Text style={[styles.statusChip, { color: statusColor }]} numberOfLines={1}>
+            {statusLabel}
+          </Text>
         ) : null}
       </Pressable>
     </View>
@@ -184,6 +177,7 @@ export function CalendarGrid({
 }) {
   const { state } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
+  const darkMode = state.settings.darkMode;
   const month = buildMonthDays(monthKey);
   const summaryByDate = useMemo(
     () => new Map(summaries.map((item) => [item.date, item])),
@@ -191,11 +185,20 @@ export function CalendarGrid({
   );
 
   return (
-    <View style={[styles.wrapper, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.border }]}>
-      <View style={[styles.weekRow, { borderBottomColor: tokens.colors.border }]}>
+    <View
+      style={[
+        styles.wrapper,
+        {
+          backgroundColor: darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest,
+          borderColor: tokens.colors.outlineVariant,
+          borderRadius: tokens.radius.card,
+        },
+      ]}
+    >
+      <View style={styles.weekRow}>
         {["M", "T", "W", "T", "F", "S", "S"].map((day, index) => (
           <View key={`${day}-${index}`} style={styles.weekCell}>
-            <Text style={[styles.weekLabel, { color: tokens.colors.text.secondary }]}>{day}</Text>
+            <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>{day}</Text>
           </View>
         ))}
       </View>
@@ -210,7 +213,7 @@ export function CalendarGrid({
               date={date}
               selected={selectedDate === date}
               summary={summaryByDate.get(date)}
-              darkMode={state.settings.darkMode}
+              darkMode={darkMode}
               tokens={tokens}
               onSelect={onSelect}
             />
@@ -223,28 +226,18 @@ export function CalendarGrid({
 
 const styles = StyleSheet.create({
   wrapper: {
-    gap: 10,
-    borderRadius: 24,
+    gap: 8,
     borderWidth: 1,
-    paddingHorizontal: 8,
-    paddingTop: 12,
-    paddingBottom: 10,
+    padding: 12,
   },
   weekRow: {
     flexDirection: "row",
-    paddingBottom: 10,
-    marginBottom: 2,
-    borderBottomWidth: 1,
+    paddingBottom: 4,
   },
   weekCell: {
     width: "14.2857%",
     alignItems: "center",
     justifyContent: "center",
-  },
-  weekLabel: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.7,
   },
   grid: {
     flexDirection: "row",
@@ -257,39 +250,30 @@ const styles = StyleSheet.create({
   },
   dayShell: {
     flex: 1,
-    borderRadius: 11,
-    borderWidth: 1.5,
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
-    paddingBottom: 8,
-  },
-  dayNumber: {
-    fontWeight: "600",
-    fontSize: 16,
+    gap: 1,
   },
   sessionMark: {
     position: "absolute",
-    top: -5,
-    right: -5,
-    width: 12,
-    height: 12,
+    top: 3,
+    right: 3,
+    width: 10,
+    height: 10,
+  },
+  liveDot: {
+    position: "absolute",
+    top: 4,
+    right: 4,
+    width: 6,
+    height: 6,
+    borderRadius: 999,
   },
   statusChip: {
-    marginTop: 4,
-    fontSize: 6.5,
+    fontSize: 9.5,
     fontWeight: "700",
-    letterSpacing: 0.05,
-    lineHeight: 8,
+    lineHeight: 11,
     textAlign: "center",
-  },
-  barIndicator: {
-    position: "absolute",
-    bottom: 0,
-    left: "16%",
-    right: "16%",
-    height: 3,
-    borderTopLeftRadius: 2,
-    borderTopRightRadius: 2,
   },
 });

@@ -38,6 +38,7 @@ export function SessionForm({
 }) {
   const { state } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
+  const darkMode = state.settings.darkMode;
   const defaultPunchIn = `${date}T09:00:00`;
   const defaultPunchOut = `${date}T18:00:00`;
   const [punchIn, setPunchIn] = useState(defaultPunchIn);
@@ -77,7 +78,7 @@ export function SessionForm({
 
   return (
     <BottomSheet visible={visible} onClose={onCancel}>
-      <Text style={[styles.title, { color: tokens.colors.text.primary }]}>{titleLabel}</Text>
+      <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>{titleLabel}</Text>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.punchInRow}>
           <View style={styles.punchInPickerWrap}>
@@ -89,12 +90,22 @@ export function SessionForm({
               style={[
                 styles.makeActiveButton,
                 {
-                  backgroundColor: makeActive ? tokens.colors.accent : tokens.colors.background.tertiary,
-                  borderColor: makeActive ? tokens.colors.accent : tokens.colors.border,
+                  backgroundColor: makeActive
+                    ? tokens.colors.primary
+                    : darkMode
+                      ? tokens.colors.surfaceContainer
+                      : tokens.colors.surfaceLow,
+                  borderColor: makeActive ? tokens.colors.primary : tokens.colors.outlineVariant,
+                  borderRadius: tokens.radius.input,
                 },
               ]}
             >
-              <Text style={{ color: makeActive ? "#FFFFFF" : tokens.colors.text.primary, fontSize: 12, fontWeight: "700" }}>
+              <Text
+                style={[
+                  tokens.typography.badge,
+                  { color: makeActive ? tokens.colors.onPrimary : tokens.colors.onSurface },
+                ]}
+              >
                 Make Active
               </Text>
             </Pressable>
@@ -102,9 +113,19 @@ export function SessionForm({
         </View>
         <TimePicker label="Punch Out Time" value={punchOut} onChange={setPunchOut} disabled={makeActive} />
         <View style={styles.section}>
-          <Text style={[styles.heading, { color: tokens.colors.text.primary }]}>Breaks</Text>
+          <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>Breaks</Text>
           {breaks.map((breakItem, index) => (
-            <View key={`${breakItem.id ?? index}`} style={[styles.breakCard, { backgroundColor: tokens.colors.background.tertiary }]}>
+            <View
+              key={`${breakItem.id ?? index}`}
+              style={[
+                styles.breakCard,
+                {
+                  backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
+                  borderColor: tokens.colors.outlineVariant,
+                  borderRadius: tokens.radius.card,
+                },
+              ]}
+            >
               <TimePicker
                 label={`Break ${index + 1} In`}
                 value={breakItem.break_in}
@@ -125,6 +146,7 @@ export function SessionForm({
                 }
               />
               <PunchButton
+                size="compact"
                 label="Delete Break"
                 variant="danger"
                 onPress={() => setBreaks((current) => current.filter((_, itemIndex) => itemIndex !== index))}
@@ -132,6 +154,7 @@ export function SessionForm({
             </View>
           ))}
           <PunchButton
+            size="compact"
             label="Add Break"
             variant="secondary"
             disabled={!canAddBreak}
@@ -166,16 +189,12 @@ export function SessionForm({
 }
 
 const styles = StyleSheet.create({
-  title: {
-    fontSize: 20,
-    fontWeight: "700",
-  },
   content: {
-    gap: 16,
+    gap: 14,
     paddingBottom: 12,
   },
   section: {
-    gap: 12,
+    gap: 10,
   },
   punchInRow: {
     flexDirection: "row",
@@ -186,22 +205,16 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   makeActiveButton: {
-    minHeight: 48,
-    borderRadius: 10,
+    minHeight: 46,
     borderWidth: 1,
     paddingHorizontal: 12,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 1,
-  },
-  heading: {
-    fontSize: 16,
-    fontWeight: "700",
   },
   breakCard: {
-    borderRadius: 16,
+    borderWidth: 1,
     padding: 12,
-    gap: 12,
+    gap: 10,
   },
   footer: {
     flexDirection: "row",

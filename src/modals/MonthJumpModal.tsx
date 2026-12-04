@@ -25,6 +25,7 @@ export function MonthJumpModal({
 }) {
   const { state } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
+  const darkMode = state.settings.darkMode;
   const [month, setMonth] = useState("");
   const [year, setYear] = useState("");
   const [day, setDay] = useState("");
@@ -55,24 +56,38 @@ export function MonthJumpModal({
       if (!Number.isFinite(numericDay) || numericDay < 1 || numericDay > maxDay) {
         return;
       }
-      const monthKey = buildMonthKey(numericYear, numericMonth);
-      const date = `${monthKey}-${String(numericDay).padStart(2, "0")}`;
-      onConfirm({ monthKey, date });
+      const nextMonthKey = buildMonthKey(numericYear, numericMonth);
+      const date = `${nextMonthKey}-${String(numericDay).padStart(2, "0")}`;
+      onConfirm({ monthKey: nextMonthKey, date });
       return;
     }
     onConfirm({ monthKey: buildMonthKey(numericYear, numericMonth) });
   };
 
-  const currentLabel = mode === "date"
-    ? formatDateLabel(selectedDate ?? getTodayDateKey())
-    : formatMonthYearLabel(monthKey);
+  const currentLabel =
+    mode === "date"
+      ? formatDateLabel(selectedDate ?? getTodayDateKey())
+      : formatMonthYearLabel(monthKey);
+
+  const inputStyle = [
+    styles.input,
+    tokens.typography.monoMd,
+    {
+      color: tokens.colors.onSurface,
+      backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
+      borderColor: tokens.colors.outlineVariant,
+      borderRadius: tokens.radius.input,
+    },
+  ];
 
   return (
     <BottomSheet visible={visible} onClose={onClose}>
       <View style={styles.container}>
         <View style={styles.header}>
-          <Text style={[styles.title, { color: tokens.colors.text.primary }]}>{mode === "date" ? "Jump To Date" : "Jump To Month"}</Text>
-          <Text style={[styles.subtitle, { color: tokens.colors.text.secondary }]}>
+          <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>
+            {mode === "date" ? "Jump To Date" : "Jump To Month"}
+          </Text>
+          <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
             Current: {currentLabel}
           </Text>
         </View>
@@ -80,61 +95,40 @@ export function MonthJumpModal({
         <View style={styles.row}>
           {mode === "date" ? (
             <View style={styles.field}>
-              <Text style={[styles.label, { color: tokens.colors.text.secondary }]}>Day</Text>
+              <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Day</Text>
               <TextInput
                 value={day}
                 onChangeText={setDay}
                 keyboardType="number-pad"
                 placeholder="15"
-                placeholderTextColor={tokens.colors.text.secondary}
-                selectionColor={tokens.colors.accent}
-                style={[
-                  styles.input,
-                  {
-                    color: tokens.colors.text.primary,
-                    backgroundColor: tokens.colors.background.tertiary,
-                    borderColor: tokens.colors.border,
-                  },
-                ]}
+                placeholderTextColor={tokens.colors.outline}
+                selectionColor={tokens.colors.primary}
+                style={inputStyle}
               />
             </View>
           ) : null}
           <View style={styles.field}>
-            <Text style={[styles.label, { color: tokens.colors.text.secondary }]}>Month</Text>
+            <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Month</Text>
             <TextInput
               value={month}
               onChangeText={setMonth}
               keyboardType="number-pad"
               placeholder="4"
-              placeholderTextColor={tokens.colors.text.secondary}
-              selectionColor={tokens.colors.accent}
-              style={[
-                styles.input,
-                {
-                  color: tokens.colors.text.primary,
-                  backgroundColor: tokens.colors.background.tertiary,
-                  borderColor: tokens.colors.border,
-                },
-              ]}
+              placeholderTextColor={tokens.colors.outline}
+              selectionColor={tokens.colors.primary}
+              style={inputStyle}
             />
           </View>
           <View style={styles.field}>
-            <Text style={[styles.label, { color: tokens.colors.text.secondary }]}>Year</Text>
+            <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Year</Text>
             <TextInput
               value={year}
               onChangeText={setYear}
               keyboardType="number-pad"
               placeholder="2026"
-              placeholderTextColor={tokens.colors.text.secondary}
-              selectionColor={tokens.colors.accent}
-              style={[
-                styles.input,
-                {
-                  color: tokens.colors.text.primary,
-                  backgroundColor: tokens.colors.background.tertiary,
-                  borderColor: tokens.colors.border,
-                },
-              ]}
+              placeholderTextColor={tokens.colors.outline}
+              selectionColor={tokens.colors.primary}
+              style={inputStyle}
             />
           </View>
         </View>
@@ -150,36 +144,23 @@ export function MonthJumpModal({
 
 const styles = StyleSheet.create({
   container: {
-    gap: 16,
+    gap: 14,
   },
   header: {
     gap: 4,
   },
-  title: {
-    fontSize: 20,
-    fontWeight: "700",
-  },
-  subtitle: {
-    fontSize: 14,
-  },
   row: {
     flexDirection: "row",
-    gap: 12,
+    gap: 10,
   },
   field: {
     flex: 1,
     gap: 6,
   },
-  label: {
-    fontSize: 12,
-    fontWeight: "600",
-  },
   input: {
     minHeight: 46,
     borderWidth: 1,
-    borderRadius: 12,
     paddingHorizontal: 12,
-    fontSize: 16,
   },
   actions: {
     flexDirection: "row",

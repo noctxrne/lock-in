@@ -20,6 +20,7 @@ export function DayNoteModal({
 }) {
   const { state } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
+  const darkMode = state.settings.darkMode;
   const [value, setValue] = useState(initialValue);
 
   useEffect(() => {
@@ -32,10 +33,10 @@ export function DayNoteModal({
     <BottomSheet visible={visible} onClose={onCancel}>
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
-          <Text style={[styles.title, { color: tokens.colors.text.primary }]}>
+          <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>
             {initialValue.trim() ? "View Note" : "Add Note"}
           </Text>
-          {date ? <Text style={[styles.subtitle, { color: tokens.colors.text.secondary }]}>{date}</Text> : null}
+          {date ? <Text style={[tokens.typography.monoSm, { color: tokens.colors.outline }]}>{date}</Text> : null}
         </View>
 
         <TextInput
@@ -43,14 +44,17 @@ export function DayNoteModal({
           value={value}
           onChangeText={setValue}
           placeholder="Write something for this day..."
-          placeholderTextColor={tokens.colors.text.secondary}
+          placeholderTextColor={tokens.colors.outline}
           textAlignVertical="top"
+          selectionColor={tokens.colors.primary}
           style={[
             styles.input,
+            tokens.typography.body,
             {
-              color: tokens.colors.text.primary,
-              backgroundColor: tokens.colors.background.tertiary,
-              borderColor: tokens.colors.border,
+              color: tokens.colors.onSurface,
+              backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
+              borderColor: tokens.colors.outlineVariant,
+              borderRadius: tokens.radius.card,
             },
           ]}
         />
@@ -66,26 +70,16 @@ export function DayNoteModal({
 
 const styles = StyleSheet.create({
   container: {
-    gap: 16,
+    gap: 14,
   },
   header: {
     gap: 4,
   },
-  title: {
-    fontSize: 20,
-    fontWeight: "700",
-  },
-  subtitle: {
-    fontSize: 14,
-  },
   input: {
     minHeight: 140,
     borderWidth: 1,
-    borderRadius: 16,
     paddingHorizontal: 14,
-    paddingVertical: 14,
-    fontSize: 15,
-    lineHeight: 22,
+    paddingVertical: 12,
   },
   actions: {
     flexDirection: "row",

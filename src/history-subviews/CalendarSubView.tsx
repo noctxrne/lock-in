@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Feather } from "@expo/vector-icons";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { CalendarGrid } from "@/components/CalendarGrid";
 import { PunchButton } from "@/components/PunchButton";
@@ -8,7 +9,6 @@ import { DayNoteModal } from "@/modals/DayNoteModal";
 import { useThemeTokens } from "@/theme";
 import { getLeaveTypeColor, getLeaveTypeLabel } from "@/utils/leaveUtils";
 
-const notesIcon = require("../../assets/calendar-icons/notes.png");
 const noteMarkerIcon = require("../../assets/calendar-icons/bookmark.png");
 const sessionNonPrimaryIcon = require("../../assets/calendar-icons/session-nonprimary.png");
 
@@ -31,12 +31,14 @@ export function CalendarSubView({
 }) {
   const { state, actions } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
+  const darkMode = state.settings.darkMode;
   const [noteModalVisible, setNoteModalVisible] = useState(false);
   const selectedSummary = useMemo(
     () => state.daySummaries.find((item) => item.date === selectedDate),
     [selectedDate, state.daySummaries],
   );
   const selectedNote = selectedSummary?.note?.note ?? "";
+
   const openNoteModal = () => {
     if (!selectedDate) {
       return;
@@ -54,191 +56,245 @@ export function CalendarSubView({
     onOverlayVisibilityChange?.(false);
   };
 
-  const dayTypeButtonLabel = selectedSummary?.isPaidLeave || selectedSummary?.isWorkFromHome ? "Change Day Type" : "Assign Day Type";
+  const dayTypeButtonLabel = selectedSummary?.isPaidLeave ? "Change Day Type" : "Day Type";
+  const cardBg = darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest;
 
   return (
     <View style={styles.container}>
-      <View style={styles.monthCardWrap}>
-        <CalendarGrid
-          monthKey={state.monthKey}
-          summaries={state.daySummaries}
-          selectedDate={selectedDate}
-          onSelect={(date) => onSelectDate(date)}
-        />
-      </View>
+      <CalendarGrid
+        monthKey={state.monthKey}
+        summaries={state.daySummaries}
+        selectedDate={selectedDate}
+        onSelect={(date) => onSelectDate(date)}
+      />
+
       <View style={styles.lowerContent}>
         {selectedDate ? (
           <View
-            style={[styles.noteStrip, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.border }]}
+            style={[
+              styles.noteStrip,
+              {
+                backgroundColor: cardBg,
+                borderColor: tokens.colors.outlineVariant,
+                borderRadius: tokens.radius.card,
+              },
+            ]}
           >
-            <View style={styles.noteStripHeader}>
-              <View style={styles.noteStripTitleWrap}>
-                <Text style={[styles.noteStripSubtitle, { color: tokens.colors.text.secondary }]}>
-                  {selectedNote.trim() ? "Saved note for this day" : "No note saved for this day yet"}
-                </Text>
-              </View>
-              <Pressable
-                onPress={openNoteModal}
+            <View style={styles.noteStripLeft}>
+              <Feather
+                name="bookmark"
+                size={17}
+                color={tokens.colors.primary}
+                style={styles.noteStripIcon}
+              />
+              <Text
                 style={[
-                  styles.calendarNoteAction,
+                  tokens.typography.bodySm,
                   {
-                    backgroundColor: tokens.colors.background.tertiary,
-                    borderColor: tokens.colors.border,
+                    color: selectedNote.trim()
+                      ? tokens.colors.onSurfaceVariant
+                      : tokens.colors.outline,
+                    flex: 1,
                   },
                 ]}
+                numberOfLines={3}
               >
-                <Image source={notesIcon} style={styles.noteIcon} resizeMode="contain" />
-                <Text style={[styles.calendarNoteLabel, { color: tokens.colors.text.primary }]}>
-                  {selectedNote.trim() ? "View Note" : "Add Note"}
-                </Text>
-              </Pressable>
-            </View>
-            {selectedNote.trim() ? (
-              <Text style={[styles.noteStripText, { color: tokens.colors.text.primary }]} numberOfLines={3}>
-                {selectedNote}
+                {selectedNote.trim() ? selectedNote : "No note saved for this day yet"}
               </Text>
-            ) : null}
-          </View>
-        ) : null}
-        {selectedDate && !selectedSummary ? (
-          <View style={styles.dayPanel}>
-            <View style={styles.actionRow}>
-              <PunchButton size="compact" label="Add Session" onPress={() => onCreateSession(selectedDate)} />
-              <PunchButton size="compact" label="Assign Day Type" variant="secondary" onPress={() => onAssignDayType(selectedDate)} />
             </View>
+            <Pressable
+              onPress={openNoteModal}
+              style={[
+                styles.noteActionButton,
+                {
+                  backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
+                  borderColor: tokens.colors.outlineVariant,
+                  borderRadius: tokens.radius.sm,
+                },
+              ]}
+            >
+              <Text style={[tokens.typography.badge, { color: tokens.colors.onSurface }]}>
+                {selectedNote.trim() ? "View Note" : "Add Note"}
+              </Text>
+            </Pressable>
           </View>
         ) : null}
+
+        {selectedDate && !selectedSummary ? (
+          <View style={styles.actionRow}>
+            <PunchButton size="compact" icon="plus" label="Add Session" onPress={() => onCreateSession(selectedDate)} />
+            <PunchButton
+              size="compact"
+              icon="calendar"
+              label="Day Type"
+              variant="secondary"
+              onPress={() => onAssignDayType(selectedDate)}
+            />
+          </View>
+        ) : null}
+
         {selectedSummary ? (
           <View style={styles.dayPanel}>
             {selectedSummary.sessions.length > 0 && !selectedSummary.primarySession ? (
-              <View style={[styles.warningCard, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.danger }]}>
-                <Text style={[styles.warningTitle, { color: tokens.colors.danger }]}>No Primary</Text>
-                <Text style={[styles.warningText, { color: tokens.colors.text.secondary }]}>
+              <View
+                style={[
+                  styles.warningCard,
+                  {
+                    backgroundColor: tokens.colors.errorContainer,
+                    borderColor: tokens.colors.danger,
+                    borderRadius: tokens.radius.card,
+                  },
+                ]}
+              >
+                <Text style={[tokens.typography.badge, { color: tokens.colors.onErrorContainer, fontSize: 13 }]}>
+                  No Primary
+                </Text>
+                <Text style={[tokens.typography.bodySm, { color: tokens.colors.onErrorContainer }]}>
                   Pick the main session for this day so work hours, credit, and shortage stay correct.
                 </Text>
               </View>
             ) : null}
+
             <View style={styles.actionRow}>
-              <PunchButton size="compact" label="Add Session" onPress={() => onCreateSession(selectedSummary.date)} />
               <PunchButton
                 size="compact"
+                icon="plus"
+                label="Add Session"
+                onPress={() => onCreateSession(selectedSummary.date)}
+              />
+              <PunchButton
+                size="compact"
+                icon="calendar"
                 label={dayTypeButtonLabel}
                 variant="secondary"
                 onPress={() => onAssignDayType(selectedSummary.date)}
               />
             </View>
+
             {selectedSummary.isPaidLeave ? (
-              <Text style={{ color: getLeaveTypeColor(selectedSummary.paidLeaveType ?? "paid") }}>
-                This date is marked as {getLeaveTypeLabel(selectedSummary.paidLeaveType ?? "paid").toLowerCase()}.
-              </Text>
+              <View
+                style={[
+                  styles.leaveStatusBanner,
+                  {
+                    backgroundColor: tokens.colors.leaveContainer,
+                    borderRadius: tokens.radius.sm,
+                  },
+                ]}
+              >
+                <Text style={[tokens.typography.bodySm, { color: tokens.colors.onLeaveContainer, fontWeight: "600" }]}>
+                  Marked as {getLeaveTypeLabel(selectedSummary.paidLeaveType ?? "paid").toLowerCase()}.
+                </Text>
+              </View>
             ) : null}
-            {selectedSummary.isWorkFromHome ? <Text style={{ color: tokens.colors.mutedTeal }}>This date is marked as work from home.</Text> : null}
+
             {selectedSummary.sessions.map((session) => (
               <SessionCard
                 key={session.id}
                 session={session}
                 onEdit={() => onEditSession(session.id)}
                 onDelete={() => onDeleteSession(session.id)}
-                onSetPrimary={session.is_primary ? undefined : () => void actions.handleSetPrimarySession(selectedSummary.date, session.id)}
+                onSetPrimary={
+                  session.is_primary
+                    ? undefined
+                    : () => void actions.handleSetPrimarySession(selectedSummary.date, session.id)
+                }
               />
             ))}
           </View>
         ) : null}
+
         <View
           style={[
             styles.legendCard,
             {
-              backgroundColor: tokens.colors.background.secondary,
-              borderColor: "rgba(255,255,255,0.65)",
+              backgroundColor: cardBg,
+              borderColor: tokens.colors.outlineVariant,
+              borderRadius: tokens.radius.card,
             },
           ]}
         >
-          <Text style={[styles.legendTitle, { color: tokens.colors.text.secondary }]}>Legend</Text>
+          <Text style={[tokens.typography.badge, styles.legendTitle, { color: tokens.colors.outline }]}>
+            Legend
+          </Text>
           <View style={styles.legendGrid}>
             <View style={styles.legendItem}>
               <View style={[styles.legendBar, { backgroundColor: tokens.colors.success }]} />
-              <View>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.text.primary }]}>Target Met</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.text.secondary }]}>day completed</Text>
+              <View style={styles.legendCopy}>
+                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>Target Met / +OT</Text>
+                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>completed or overtime</Text>
               </View>
             </View>
             <View style={styles.legendItem}>
               <View style={[styles.legendBar, { backgroundColor: tokens.colors.accent }]} />
-              <View>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.text.primary }]}>Credit</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.text.secondary }]}>overtime earned</Text>
+              <View style={styles.legendCopy}>
+                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>Live</Text>
+                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>active session</Text>
               </View>
             </View>
             <View style={styles.legendItem}>
               <View style={[styles.legendBar, { backgroundColor: tokens.colors.warning }]} />
-              <View>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.text.primary }]}>Shortfall</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.text.secondary }]}>hours missing</Text>
+              <View style={styles.legendCopy}>
+                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>Shortfall (-SF)</Text>
+                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>hours missing</Text>
               </View>
             </View>
             <View style={styles.legendItem}>
               <View style={[styles.legendBar, { backgroundColor: getLeaveTypeColor("casual") }]} />
-              <View>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.text.primary }]}>Casual Leave</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.text.secondary }]}>uses 1 casual leave</Text>
+              <View style={styles.legendCopy}>
+                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>Casual Leave</Text>
+                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>1 casual leave</Text>
               </View>
             </View>
             <View style={styles.legendItem}>
               <View style={[styles.legendBar, { backgroundColor: getLeaveTypeColor("sick") }]} />
-              <View>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.text.primary }]}>Sick Leave</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.text.secondary }]}>uses 1 sick leave</Text>
+              <View style={styles.legendCopy}>
+                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>Sick Leave</Text>
+                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>1 sick leave</Text>
               </View>
             </View>
             <View style={styles.legendItem}>
               <View style={[styles.legendBar, { backgroundColor: getLeaveTypeColor("half_day") }]} />
-              <View>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.text.primary }]}>Half Day</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.text.secondary }]}>half required hours</Text>
+              <View style={styles.legendCopy}>
+                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>Half Day</Text>
+                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>half required hours</Text>
               </View>
             </View>
             <View style={styles.legendItem}>
               <View style={[styles.legendBar, { backgroundColor: getLeaveTypeColor("paid") }]} />
-              <View>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.text.primary }]}>Normal Paid Leave</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.text.secondary }]}>holiday leave</Text>
+              <View style={styles.legendCopy}>
+                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>Paid Leave</Text>
+                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>holiday leave</Text>
               </View>
             </View>
             <View style={styles.legendItem}>
               <View style={[styles.legendBar, { backgroundColor: getLeaveTypeColor("lop") }]} />
-              <View>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.text.primary }]}>Loss of Pay</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.text.secondary }]}>leave without pay</Text>
-              </View>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendBar, { backgroundColor: tokens.colors.mutedTeal }]} />
-              <View>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.text.primary }]}>WFH</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.text.secondary }]}>credited full day</Text>
+              <View style={styles.legendCopy}>
+                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>Loss of Pay</Text>
+                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>leave without pay</Text>
               </View>
             </View>
             <View style={styles.legendItem}>
               <View style={styles.legendNatureWrap}>
                 <Image source={noteMarkerIcon} style={styles.legendNatureIcon} resizeMode="contain" />
               </View>
-              <View>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.text.primary }]}>Note</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.text.secondary }]}>saved on that day</Text>
+              <View style={styles.legendCopy}>
+                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>Note</Text>
+                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>saved on that day</Text>
               </View>
             </View>
             <View style={styles.legendItem}>
               <View style={styles.legendNatureWrap}>
                 <Image source={sessionNonPrimaryIcon} style={styles.legendNatureIcon} resizeMode="contain" />
               </View>
-              <View>
-                <Text style={[styles.legendItemTitle, { color: tokens.colors.text.primary }]}>No Primary</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.text.secondary }]}>review the day</Text>
+              <View style={styles.legendCopy}>
+                <Text style={[styles.legendItemTitle, { color: tokens.colors.onSurface }]}>No Primary</Text>
+                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.onSurfaceVariant }]}>review the day</Text>
               </View>
             </View>
           </View>
         </View>
       </View>
+
       <DayNoteModal
         visible={noteModalVisible}
         date={selectedDate}
@@ -255,147 +311,95 @@ export function CalendarSubView({
 
 const styles = StyleSheet.create({
   container: {
-    gap: 6,
-  },
-  monthCardWrap: {
-    paddingHorizontal: 2,
+    gap: 12,
   },
   lowerContent: {
-    paddingHorizontal: 2,
-    gap: 8,
+    gap: 12,
   },
-
-  /* -------- DAY PANEL -------- */
   dayPanel: {
-    gap: 7,
+    gap: 10,
   },
   warningCard: {
-    borderRadius: 14,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 3,
   },
-  warningTitle: {
-    fontSize: 13,
-    fontWeight: "700",
+  leaveStatusBanner: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
-  warningText: {
-    fontSize: 12,
-    lineHeight: 16,
-  },
-
   actionRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 6,
+    gap: 8,
   },
-
-  /* -------- NOTE STRIP -------- */
   noteStrip: {
-    borderRadius: 14,
     borderWidth: 1,
-    paddingHorizontal: 11,
-    paddingVertical: 10,
-    marginTop: 0,
-    gap: 4,
-  },
-
-  noteStripHeader: {
+    padding: 12,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 12,
   },
-
-  noteStripTitleWrap: {
+  noteStripLeft: {
     flex: 1,
-  },
-
-  noteStripSubtitle: {
-    fontSize: 11.5,
-  },
-
-  noteStripText: {
-    fontSize: 12.5,
-    lineHeight: 17,
-  },
-
-  calendarNoteAction: {
-    height: 32,
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 10,
     flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
+    alignItems: "flex-start",
+    gap: 8,
   },
-
-  calendarNoteLabel: {
-    fontSize: 11.5,
-    fontWeight: "600",
+  noteStripIcon: {
+    marginTop: 1,
   },
-
-  noteIcon: {
-    width: 14,
-    height: 14,
-  },
-
-  /* -------- LEGEND -------- */
-  legendCard: {
-    borderRadius: 14,
+  noteActionButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderWidth: 1,
-    borderStyle: "dashed",
-    paddingHorizontal: 11,
-    paddingVertical: 10,
-    gap: 7,
   },
-
+  legendCard: {
+    borderWidth: 1,
+    padding: 12,
+    gap: 8,
+  },
   legendTitle: {
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 0.6,
     textTransform: "uppercase",
+    letterSpacing: 0.7,
   },
-
   legendGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "space-between",
-    rowGap: 7,
-    columnGap: 7,
+    rowGap: 8,
+    columnGap: 8,
   },
-
   legendItem: {
     width: "48%",
     flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 5,
+    alignItems: "center",
+    gap: 8,
   },
-
+  legendCopy: {
+    flex: 1,
+  },
   legendItemTitle: {
-    fontSize: 11.5,
+    fontSize: 12,
     fontWeight: "600",
-    lineHeight: 14,
+    lineHeight: 15,
   },
-
   legendItemSubtitle: {
-    fontSize: 9.5,
-    lineHeight: 11.5,
+    fontSize: 10,
+    lineHeight: 13,
   },
-
   legendBar: {
-    width: 18,
-    height: 3,
+    width: 14,
+    height: 4,
     borderRadius: 999,
   },
-
   legendNatureWrap: {
     width: 14,
     alignItems: "center",
   },
-
   legendNatureIcon: {
-    width: 10,
-    height: 10,
+    width: 11,
+    height: 11,
   },
 });

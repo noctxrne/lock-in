@@ -89,7 +89,6 @@ export type DaySummary = {
   sessions: SessionWithBreaks[];
   isPaidLeave: boolean;
   paidLeaveType: LeaveType | null;
-  isWorkFromHome: boolean;
   note: DayNoteRecord | null;
   totalWorkingHoursSec: number;
   overtimeSec: number;

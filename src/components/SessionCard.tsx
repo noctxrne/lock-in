@@ -2,7 +2,7 @@ import { memo, useState } from "react";
 import { Feather } from "@expo/vector-icons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SessionWithBreaks } from "@/types";
-import { formatCompactDuration, formatSignedDuration, formatTime } from "@/utils/formatters";
+import { formatCompactDuration, formatDateLabel, formatSignedDuration, formatTime } from "@/utils/formatters";
 import { calculateBreakDurationSec } from "@/utils/timeCalculations";
 import { Badge } from "./Badge";
 import { PunchButton } from "./PunchButton";
@@ -23,88 +23,182 @@ export const SessionCard = memo(function SessionCard({
   const [expanded, setExpanded] = useState(false);
   const { state } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
+  const darkMode = state.settings.darkMode;
   const breakDuration = calculateBreakDurationSec(session.breaks, session.punch_out);
+  const isLive = !session.punch_out;
+
+  const balanceColor =
+    session.overtime_sec > 0
+      ? tokens.colors.success
+      : session.shortfall_sec > 0
+        ? tokens.colors.warning
+        : tokens.colors.onSurfaceVariant;
+  const balanceText =
+    session.overtime_sec > 0
+      ? formatSignedDuration(session.overtime_sec)
+      : session.shortfall_sec > 0
+        ? formatSignedDuration(-session.shortfall_sec)
+        : "On target";
 
   return (
-    <View style={[styles.card, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.border }]}>
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest,
+          borderColor: tokens.colors.outlineVariant,
+          borderRadius: tokens.radius.card,
+        },
+      ]}
+    >
       <Pressable onPress={() => setExpanded((current) => !current)} style={styles.header}>
         <View style={styles.headerText}>
-          <Text style={[styles.title, { color: tokens.colors.text.primary }]}>
-            {formatTime(session.punch_in)} - {formatTime(session.punch_out)}
+          <Text style={[tokens.typography.monoMd, { color: tokens.colors.onSurface }]}>
+            {formatTime(session.punch_in)} – {isLive ? "Live" : formatTime(session.punch_out)}
           </Text>
+          <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>
+            {session.breaks.length} break{session.breaks.length === 1 ? "" : "s"} ({formatCompactDuration(breakDuration)}) · {formatCompactDuration(session.working_hours_sec)} worked
+          </Text>
+        </View>
+        <View style={styles.headerRight}>
           <View style={styles.badges}>
-            <Badge label={session.is_primary ? "Primary" : "Non-Primary"} tone={session.is_primary ? "accent" : "default"} />
-            {session.is_manual ? <Badge label="Manual" tone="success" /> : <Badge label="Live" tone="default" />}
+            <Badge label={session.is_primary ? "Primary" : "Non-Primary"} tone={session.is_primary ? "purple" : "default"} />
+            {session.is_manual ? <Badge label="Manual" tone="success" /> : <Badge label="Live" tone="accent" dot={isLive} />}
             {session.is_auto_out ? <Badge label="Auto Out" tone="warning" /> : null}
           </View>
         </View>
-        <View style={styles.toggleWrap}>
-          <Text style={{ color: tokens.colors.text.secondary, fontWeight: "600" }}>
-            {expanded ? "Hide" : "Details"}
+      </Pressable>
+
+      <View style={[styles.footerMeta, { borderTopColor: tokens.colors.outlineVariant }]}>
+        <Pressable onPress={() => setExpanded((current) => !current)} style={styles.metaLeft}>
+          <Text style={[tokens.typography.bodySm, { color: balanceColor, fontWeight: "600" }]}>
+            {formatDateLabel(session.date)} · {balanceText}
           </Text>
           <Feather
             name={expanded ? "chevron-up" : "chevron-down"}
-            size={18}
-            color={tokens.colors.text.secondary}
+            size={16}
+            color={tokens.colors.onSurfaceVariant}
           />
+        </Pressable>
+        <View style={styles.quickActions}>
+          {onSetPrimary ? (
+            <Pressable
+              onPress={onSetPrimary}
+              style={[
+                styles.chipButton,
+                {
+                  backgroundColor: tokens.colors.secondaryContainer,
+                  borderRadius: tokens.radius.sm,
+                },
+              ]}
+            >
+              <Text style={[tokens.typography.badge, { color: tokens.colors.onSecondaryContainer }]}>Primary</Text>
+            </Pressable>
+          ) : null}
+          <Pressable
+            onPress={onEdit}
+            style={[
+              styles.chipButton,
+              {
+                backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
+                borderColor: tokens.colors.outlineVariant,
+                borderWidth: 1,
+                borderRadius: tokens.radius.sm,
+              },
+            ]}
+          >
+            <Text style={[tokens.typography.badge, { color: tokens.colors.onSurface }]}>Edit</Text>
+          </Pressable>
+          <Pressable
+            onPress={onDelete}
+            style={[
+              styles.chipButton,
+              {
+                backgroundColor: tokens.colors.errorContainer,
+                borderRadius: tokens.radius.sm,
+              },
+            ]}
+          >
+            <Text style={[tokens.typography.badge, { color: tokens.colors.onErrorContainer }]}>Delete</Text>
+          </Pressable>
         </View>
-      </Pressable>
-
-      <View style={styles.stats}>
-        <Text style={{ color: tokens.colors.text.secondary }}>{session.breaks.length} breaks</Text>
-        <Text style={{ color: tokens.colors.text.primary }}>Break total {formatCompactDuration(breakDuration)}</Text>
-        <Text style={{ color: tokens.colors.text.primary }}>Working {formatCompactDuration(session.working_hours_sec)}</Text>
-        <Text style={{ color: session.overtime_sec > 0 ? tokens.colors.success : session.shortfall_sec > 0 ? tokens.colors.warning : tokens.colors.text.secondary }}>
-          {session.overtime_sec > 0 ? formatSignedDuration(session.overtime_sec) : session.shortfall_sec > 0 ? formatSignedDuration(-session.shortfall_sec) : "On target"}
-        </Text>
       </View>
 
       {expanded ? (
         <View style={styles.expanded}>
-          <View style={[styles.detailBlock, { backgroundColor: tokens.colors.background.tertiary }]}>
-            <Text style={[styles.detailLabel, { color: tokens.colors.text.secondary }]}>Punch In</Text>
-            <Text style={{ color: tokens.colors.text.primary }}>{formatTime(session.punch_in)}</Text>
-            <Text style={[styles.detailLabel, { color: tokens.colors.text.secondary }]}>Punch Out</Text>
-            <Text style={{ color: tokens.colors.text.primary }}>{formatTime(session.punch_out)}</Text>
+          <View
+            style={[
+              styles.detailBlock,
+              {
+                backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
+                borderColor: tokens.colors.outlineVariant,
+                borderRadius: tokens.radius.sm,
+              },
+            ]}
+          >
+            <View style={styles.detailRow}>
+              <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Punch In</Text>
+              <Text style={[tokens.typography.monoSm, { color: tokens.colors.onSurface }]}>{formatTime(session.punch_in)}</Text>
+            </View>
+            <View style={styles.detailRow}>
+              <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Punch Out</Text>
+              <Text style={[tokens.typography.monoSm, { color: tokens.colors.onSurface }]}>{formatTime(session.punch_out)}</Text>
+            </View>
+            <View style={styles.detailRow}>
+              <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Daily Balance</Text>
+              <Text style={[tokens.typography.monoSm, { color: balanceColor }]}>
+                {session.overtime_sec > 0 ? `Credit ${formatSignedDuration(session.overtime_sec)}` : session.shortfall_sec > 0 ? `Shortfall ${formatSignedDuration(-session.shortfall_sec)}` : "On target"}
+              </Text>
+            </View>
           </View>
-          {session.breaks.map((item) => {
+
+          {session.breaks.map((item, index) => {
             const itemBreakDuration = calculateBreakDurationSec([item], session.punch_out);
             return (
-              <View key={item.id} style={[styles.breakDetailBlock, { backgroundColor: tokens.colors.background.tertiary }]}>
+              <View
+                key={item.id}
+                style={[
+                  styles.breakDetailBlock,
+                  {
+                    backgroundColor: darkMode ? tokens.colors.surfaceContainer : tokens.colors.surfaceLow,
+                    borderColor: tokens.colors.outlineVariant,
+                    borderRadius: tokens.radius.sm,
+                  },
+                ]}
+              >
                 <View style={styles.breakDetailText}>
-                  <Text style={[styles.detailLabel, { color: tokens.colors.text.secondary }]}>Break In</Text>
-                  <Text style={{ color: tokens.colors.text.primary }}>{formatTime(item.break_in)}</Text>
-                  <Text style={[styles.detailLabel, { color: tokens.colors.text.secondary }]}>Break Out</Text>
-                  <Text style={{ color: tokens.colors.text.primary }}>{formatTime(item.break_out)}</Text>
+                  <Text style={[tokens.typography.badge, { color: tokens.colors.outline }]}>Break {index + 1}</Text>
+                  <Text style={[tokens.typography.monoSm, { color: tokens.colors.onSurface }]}>
+                    {formatTime(item.break_in)} – {formatTime(item.break_out)}
+                  </Text>
                 </View>
-                <View style={[styles.breakDurationPill, { borderColor: tokens.colors.border, backgroundColor: tokens.colors.background.secondary }]}>
-                  <Text style={[styles.breakDurationLabel, { color: tokens.colors.text.secondary }]}>Duration</Text>
-                  <Text style={[styles.breakDurationValue, { color: tokens.colors.text.primary }]}>
+                <View
+                  style={[
+                    styles.breakDurationPill,
+                    {
+                      borderColor: tokens.colors.outlineVariant,
+                      backgroundColor: darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest,
+                      borderRadius: tokens.radius.sm,
+                    },
+                  ]}
+                >
+                  <Text style={[tokens.typography.monoSm, { color: tokens.colors.onSurface }]}>
                     {formatCompactDuration(itemBreakDuration)}
                   </Text>
                 </View>
               </View>
             );
           })}
-          <View style={[styles.detailBlock, { backgroundColor: tokens.colors.background.tertiary }]}>
-            <Text style={[styles.detailLabel, { color: tokens.colors.text.secondary }]}>Daily Balance</Text>
-            <Text style={{ color: session.overtime_sec > 0 ? tokens.colors.success : session.shortfall_sec > 0 ? tokens.colors.warning : tokens.colors.text.primary }}>
-              {session.overtime_sec > 0 ? `Credit ${formatSignedDuration(session.overtime_sec)}` : session.shortfall_sec > 0 ? `Shortfall ${formatSignedDuration(-session.shortfall_sec)}` : "On target"}
-            </Text>
-          </View>
-          <View style={styles.actions}>
-            {onSetPrimary ? (
-              <PunchButton
-                label="Set as Primary"
-                icon="target"
-                variant="secondary"
-                size="compact"
-                onPress={onSetPrimary}
-              />
-            ) : null}
-            <PunchButton label="Edit" icon="edit-2" variant="secondary" size="compact" onPress={onEdit} />
-            <PunchButton label="Delete" icon="trash-2" variant="danger" size="compact" onPress={onDelete} />
-          </View>
+
+          {onSetPrimary ? (
+            <PunchButton
+              label="Set as Primary"
+              icon="target"
+              variant="secondary"
+              size="compact"
+              onPress={onSetPrimary}
+            />
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -113,7 +207,6 @@ export const SessionCard = memo(function SessionCard({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 16,
     borderWidth: 1,
     padding: 16,
     gap: 12,
@@ -121,39 +214,62 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
-    gap: 12,
+    alignItems: "flex-start",
+    gap: 8,
   },
   headerText: {
     flex: 1,
-    gap: 8,
+    gap: 4,
   },
-  title: {
-    fontSize: 16,
-    fontWeight: "700",
+  headerRight: {
+    alignItems: "flex-end",
   },
   badges: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 8,
-  },
-  stats: {
+    justifyContent: "flex-end",
     gap: 6,
   },
-  expanded: {
-    gap: 12,
+  footerMeta: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingTop: 10,
+    borderTopWidth: 1,
+    gap: 8,
   },
-  toggleWrap: {
+  metaLeft: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
+    flex: 1,
+  },
+  quickActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  chipButton: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  expanded: {
+    gap: 8,
   },
   detailBlock: {
-    borderRadius: 12,
+    borderWidth: 1,
     padding: 12,
-    gap: 4,
+    gap: 6,
+  },
+  detailRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
   },
   breakDetailBlock: {
-    borderRadius: 12,
+    borderWidth: 1,
     padding: 12,
     flexDirection: "row",
     alignItems: "center",
@@ -162,33 +278,13 @@ const styles = StyleSheet.create({
   },
   breakDetailText: {
     flex: 1,
-    gap: 4,
-  },
-  detailLabel: {
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  breakDurationPill: {
-    minWidth: 78,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    alignItems: "center",
-    justifyContent: "center",
     gap: 2,
   },
-  breakDurationLabel: {
-    fontSize: 11,
-    fontWeight: "600",
-  },
-  breakDurationValue: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  actions: {
-    flexDirection: "row",
-    alignItems: "stretch",
-    gap: 8,
+  breakDurationPill: {
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

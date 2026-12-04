@@ -26,21 +26,34 @@ export function SectionHeader({
       <Pressable
         onPress={onIconPress}
         disabled={!onIconPress}
-        style={[styles.iconWrap, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.border }]}
+        style={[
+          styles.iconWrap,
+          {
+            backgroundColor: tokens.colors.secondaryContainer,
+            borderRadius: tokens.radius.sm,
+          },
+        ]}
       >
-        <Feather name={icon} size={16} color={tokens.colors.accent} />
+        <Feather name={icon} size={17} color={tokens.colors.onSecondaryContainer} />
       </Pressable>
       <View style={styles.textWrap}>
-        <Text style={[styles.title, { color: tokens.colors.text.primary }]}>{title}</Text>
-        {subtitle ? <Text style={{ color: tokens.colors.text.secondary }}>{subtitle}</Text> : null}
+        <Text style={[tokens.typography.sectionHeading, { color: tokens.colors.onSurface }]}>{title}</Text>
+        {subtitle ? <Text style={[tokens.typography.bodySm, { color: tokens.colors.onSurfaceVariant }]}>{subtitle}</Text> : null}
       </View>
       {rightIcon ? (
         <Pressable
           onPress={onRightIconPress}
           disabled={!onRightIconPress}
-          style={[styles.rightIconWrap, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.border }]}
+          style={[
+            styles.rightIconWrap,
+            {
+              backgroundColor: tokens.colors.surfaceLow,
+              borderColor: tokens.colors.outlineVariant,
+              borderRadius: tokens.radius.sm,
+            },
+          ]}
         >
-          <Feather name={rightIcon} size={15} color={tokens.colors.text.secondary} />
+          <Feather name={rightIcon} size={15} color={tokens.colors.onSurfaceVariant} />
         </Pressable>
       ) : null}
     </View>
@@ -51,13 +64,11 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 10,
   },
   iconWrap: {
     width: 34,
     height: 34,
-    borderRadius: 10,
-    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -68,13 +79,8 @@ const styles = StyleSheet.create({
   rightIconWrap: {
     width: 34,
     height: 34,
-    borderRadius: 10,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
-  },
-  title: {
-    fontSize: 18,
-    fontWeight: "700",
   },
 });

@@ -1,8 +1,9 @@
 import "react-native-gesture-handler";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { NavigationContainer, DefaultTheme, DarkTheme } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { StatusBar } from "expo-status-bar";
-import { Image, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppProvider, useAppContext } from "@/context/AppContext";
 import { PunchScreen } from "@/screens/PunchScreen";
@@ -15,38 +16,34 @@ import { useThemeTokens } from "@/theme";
 const Tab = createBottomTabNavigator();
 
 const tabIcons = {
-  Punch: {
-    light: require("./assets/tab-icons/punch-light.png"),
-    dark: require("./assets/tab-icons/punch-dark.png"),
-  },
-  Timeline: {
-    light: require("./assets/tab-icons/timeline-light.png"),
-    dark: require("./assets/tab-icons/timeline-dark.png"),
-  },
-  Audit: {
-    light: require("./assets/tab-icons/audit-light.png"),
-    dark: require("./assets/tab-icons/audit-dark.png"),
-  },
-  Settings: {
-    light: require("./assets/tab-icons/settings-light.png"),
-    dark: require("./assets/tab-icons/settings-dark.png"),
-  },
+  Punch: "clock-outline",
+  Timeline: "calendar-month-outline",
+  Audit: "history",
+  Settings: "tune",
 } as const;
 
 function TabIcon({
   routeName,
   darkMode,
-  focused: _focused,
+  focused,
 }: {
   routeName: keyof typeof tabIcons;
   darkMode: boolean;
   focused: boolean;
 }) {
-  const source = darkMode ? tabIcons[routeName].dark : tabIcons[routeName].light;
+  const tokens = useThemeTokens(darkMode);
+  const iconColor = focused ? tokens.colors.onSecondaryContainer : tokens.colors.onSurfaceVariant;
 
   return (
-    <View style={styles.tabIconWrap}>
-      <Image source={source} style={styles.tabIconImage} resizeMode="contain" />
+    <View
+      style={[
+        styles.tabIconPill,
+        focused
+          ? { backgroundColor: tokens.colors.secondaryContainer }
+          : null,
+      ]}
+    >
+      <MaterialCommunityIcons name={tabIcons[routeName]} size={20} color={iconColor} />
     </View>
   );
 }
@@ -62,11 +59,11 @@ function RootNavigator() {
         ...(state.settings.darkMode ? DarkTheme : DefaultTheme),
         colors: {
           ...(state.settings.darkMode ? DarkTheme.colors : DefaultTheme.colors),
-          background: tokens.colors.background.primary,
-          card: tokens.colors.background.secondary,
-          border: tokens.colors.border,
-          text: tokens.colors.text.primary,
-          primary: tokens.colors.accent,
+          background: tokens.colors.surface,
+          card: tokens.colors.surfaceLowest,
+          border: tokens.colors.outlineVariant,
+          text: tokens.colors.onSurface,
+          primary: tokens.colors.primary,
         },
       }}
     >
@@ -78,20 +75,22 @@ function RootNavigator() {
           headerShown: false,
           freezeOnBlur: true,
           tabBarStyle: {
-            backgroundColor: tokens.colors.background.secondary,
-            borderTopColor: tokens.colors.border,
-            height: 64 + insets.bottom,
+            backgroundColor: state.settings.darkMode ? tokens.colors.surfaceLow : tokens.colors.surfaceLowest,
+            borderTopColor: tokens.colors.outlineVariant,
+            borderTopWidth: 1,
+            height: 66 + insets.bottom,
             paddingTop: 8,
             paddingBottom: Math.max(8, insets.bottom),
           },
-          tabBarActiveTintColor: tokens.colors.accent,
-          tabBarInactiveTintColor: tokens.colors.text.secondary,
+          tabBarActiveTintColor: tokens.colors.primary,
+          tabBarInactiveTintColor: tokens.colors.onSurfaceVariant,
           tabBarIconStyle: {
             marginBottom: 2,
           },
           tabBarLabelStyle: {
-            fontSize: 12,
+            fontSize: 11,
             fontWeight: "600",
+            letterSpacing: 0.2,
           },
           tabBarIcon: ({ focused }) => (
             <TabIcon
@@ -122,14 +121,11 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  tabIconWrap: {
-    width: 30,
-    height: 30,
+  tabIconPill: {
+    paddingHorizontal: 16,
+    paddingVertical: 4,
+    borderRadius: 999,
     alignItems: "center",
     justifyContent: "center",
-  },
-  tabIconImage: {
-    width: 22,
-    height: 22,
   },
 });
