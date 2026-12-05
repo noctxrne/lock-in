@@ -2,7 +2,7 @@
   "expo": {
     "name": "Lock-In",
     "slug": "lock-in",
-    "owner": "sakethtw2002",
+    "owner": "joykriss",
     "version": "1.0.0",
     "icon": "./assets/app-icon.jpg",
     "orientation": "portrait",
@@ -26,14 +26,6 @@
       "expo-document-picker",
       "expo-font"
     ],
-    "extra": {
-      "eas": {
-        "projectId": "a4f73e74-c818-4409-889f-43fabbdf36ec"
-      }
-    },
-    "updates": {
-      "url": "https://u.expo.dev/a4f73e74-c818-4409-889f-43fabbdf36ec"
-    },
     "ios": {
       "runtimeVersion": {
         "policy": "appVersion"
@@ -41,6 +33,11 @@
       "bundleIdentifier": "com.lockin.timetracker",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "80b63ead-9ce4-4beb-85a6-7795e7bd8e5b"
       }
     }
   }
