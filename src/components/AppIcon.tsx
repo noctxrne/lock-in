@@ -1,5 +1,5 @@
 import { ComponentProps } from "react";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
+import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { useThemeTokens } from "@/theme";
 
 export type AppIconName = ComponentProps<typeof MaterialCommunityIcons>["name"];

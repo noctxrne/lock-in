@@ -15,8 +15,7 @@
       },
       "permissions": [
         "POST_NOTIFICATIONS"
-      ],
-      "runtimeVersion": "1.0.0"
+      ]
     },
     "plugins": [
       "expo-sqlite",
@@ -27,9 +26,6 @@
       "expo-font"
     ],
     "ios": {
-      "runtimeVersion": {
-        "policy": "appVersion"
-      },
       "bundleIdentifier": "com.lockin.timetracker",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
