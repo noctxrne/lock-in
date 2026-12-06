@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAppContext } from "@/context/AppContext";
+import { useAppActive } from "@/hooks/useAppActive";
 import {
   calculateBreakDurationSec,
   calculateLateArrivalSec,
@@ -11,17 +12,19 @@ import { toIso } from "@/utils/formatters";
 
 export function useSessionStats(currentDate?: Date) {
   const { state } = useAppContext();
+  const isAppActive = useAppActive();
   const [internalNow, setInternalNow] = useState(() => new Date());
 
   useEffect(() => {
-    if (currentDate) {
+    if (currentDate || !isAppActive) {
       return;
     }
+    setInternalNow(new Date());
     const interval = setInterval(() => {
       setInternalNow(new Date());
     }, 1000);
     return () => clearInterval(interval);
-  }, [currentDate]);
+  }, [currentDate, isAppActive]);
 
   const now = currentDate ?? internalNow;
   const nowIso = useMemo(() => toIso(now), [now]);

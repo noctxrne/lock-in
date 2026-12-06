@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { useIsFocused } from "@react-navigation/native";
 import { BottomSheet } from "@/components/BottomSheet";
 import { Button } from "@/components/Button";
 import { EmptyState } from "@/components/EmptyState";
@@ -10,6 +11,7 @@ import { Section } from "@/components/Section";
 import { Tag } from "@/components/Tag";
 import { useAppContext } from "@/context/AppContext";
 import { getSessionsByMonth } from "@/db/sessions";
+import { useAppActive } from "@/hooks/useAppActive";
 import { useSessionStats } from "@/hooks/useSessionStats";
 import { CreateSessionModal } from "@/modals/CreateSessionModal";
 import { SessionEditModal } from "@/modals/SessionEditModal";
@@ -56,6 +58,8 @@ function getWeekDays(referenceDate: Date) {
 export function PunchScreen() {
   const { state, actions } = useAppContext();
   const tokens = useThemeTokens();
+  const isFocused = useIsFocused();
+  const isAppActive = useAppActive();
   const [now, setNow] = useState(() => new Date());
   const {
     active,
@@ -70,23 +74,58 @@ export function PunchScreen() {
   const [showAllSessionsSheet, setShowAllSessionsSheet] = useState(false);
   const [createVisible, setCreateVisible] = useState(false);
   const [editingSession, setEditingSession] = useState<SessionWithBreaks | null>(null);
-  const [weekSessions, setWeekSessions] = useState<SessionWithBreaks[]>([]);
+  const [extraWeekSessions, setExtraWeekSessions] = useState<SessionWithBreaks[]>([]);
+
+  const hasActiveSession = Boolean(state.activeSession);
 
   useEffect(() => {
-    const interval = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(interval);
-  }, []);
+    if (!isFocused || !isAppActive) {
+      return;
+    }
+
+    setNow(new Date());
+
+    if (hasActiveSession) {
+      const interval = setInterval(() => setNow(new Date()), 1000);
+      return () => clearInterval(interval);
+    }
+
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    const scheduleNextMinute = () => {
+      const msUntilNextMinute = 60_000 - (Date.now() % 60_000) + 25;
+      timeoutId = setTimeout(() => {
+        setNow(new Date());
+        scheduleNextMinute();
+      }, msUntilNextMinute);
+    };
+    scheduleNextMinute();
+
+    return () => {
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+      }
+    };
+  }, [hasActiveSession, isAppActive, isFocused]);
 
   const todayKey = getTodayDateKey(now);
   const weekDays = useMemo(() => getWeekDays(now), [todayKey]);
 
+  const extraMonthKeys = useMemo(() => {
+    const unique = new Set(weekDays.map((item) => item.monthKey));
+    unique.delete(state.monthKey);
+    return [...unique];
+  }, [state.monthKey, weekDays]);
+
   useEffect(() => {
+    if (extraMonthKeys.length === 0) {
+      setExtraWeekSessions([]);
+      return;
+    }
     let mounted = true;
-    const monthKeys = [...new Set(weekDays.map((item) => item.monthKey))];
-    void Promise.all(monthKeys.map((mk) => getSessionsByMonth(mk)))
+    void Promise.all(extraMonthKeys.map((mk) => getSessionsByMonth(mk)))
       .then((results) => {
         if (mounted) {
-          setWeekSessions(results.flat());
+          setExtraWeekSessions(results.flat());
         }
       })
       .catch(() => {
@@ -95,7 +134,18 @@ export function PunchScreen() {
     return () => {
       mounted = false;
     };
-  }, [state.sessions, weekDays]);
+  }, [extraMonthKeys, state.sessions]);
+
+  const weekSessions = useMemo(() => {
+    const weekIncludesCurrentMonth = weekDays.some((item) => item.monthKey === state.monthKey);
+    if (!weekIncludesCurrentMonth) {
+      return extraWeekSessions;
+    }
+    if (extraWeekSessions.length === 0) {
+      return state.sessions;
+    }
+    return [...state.sessions, ...extraWeekSessions];
+  }, [extraWeekSessions, state.monthKey, state.sessions, weekDays]);
 
   const isHalfDay =
     state.activeLeaveType === "half_day" ||

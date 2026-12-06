@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Platform, SectionList, StyleSheet, Text, View } from "react-native";
+import { useIsFocused } from "@react-navigation/native";
 import { AuditRow, classifyAuditEvent, formatAuditDetailRows } from "@/components/AuditRow";
 import { BottomSheet } from "@/components/BottomSheet";
 import { Button } from "@/components/Button";
@@ -8,7 +9,7 @@ import { ListRow } from "@/components/ListRow";
 import { Screen } from "@/components/Screen";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { useAppContext } from "@/context/AppContext";
-import { getSessions } from "@/db/sessions";
+import { getPrimaryWorkedSecondsByDate } from "@/db/sessions";
 import { useScreenHorizontalPadding, useThemeTokens } from "@/theme";
 import { AuditLogRecord } from "@/types";
 import { formatDateTime, formatDayMonthLabel, formatHoursMinutes, getLocalDateParts, getMonthKey } from "@/utils/formatters";
@@ -31,28 +32,25 @@ export function AuditScreen() {
   const { state } = useAppContext();
   const tokens = useThemeTokens();
   const horizontalPadding = useScreenHorizontalPadding();
+  const isFocused = useIsFocused();
 
   const [filterTab, setFilterTab] = useState<FilterTab>("All");
   const [rangeFilter, setRangeFilter] = useState<RangeFilter>("This week");
   const [rangeSheetVisible, setRangeSheetVisible] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<AuditLogRecord | null>(null);
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
-  const [workedByDate, setWorkedByDate] = useState<Map<string, number>>(() => new Map());
+  const [workedByDate, setWorkedByDate] = useState<Record<string, number>>({});
 
   useEffect(() => {
+    if (!isFocused) {
+      return;
+    }
     let active = true;
-    void getSessions()
-      .then((sessions) => {
-        if (!active) {
-          return;
+    void getPrimaryWorkedSecondsByDate()
+      .then((map) => {
+        if (active) {
+          setWorkedByDate(map);
         }
-        const map = new Map<string, number>();
-        for (const session of sessions) {
-          if (session.is_primary === 1) {
-            map.set(session.date, session.working_hours_sec);
-          }
-        }
-        setWorkedByDate(map);
       })
       .catch(() => {
         // Keep existing map if query fails
@@ -60,7 +58,7 @@ export function AuditScreen() {
     return () => {
       active = false;
     };
-  }, [state.sessions, state.auditLogs]);
+  }, [isFocused, state.sessions, state.auditLogs]);
 
   useEffect(() => {
     setVisibleLimit(PAGE_SIZE);
@@ -100,7 +98,7 @@ export function AuditScreen() {
     }
 
     return [...groups.entries()].map(([dateKey, data]) => {
-      const totalSec = workedByDate.get(dateKey) ?? 0;
+      const totalSec = workedByDate[dateKey] ?? 0;
       return {
         dateKey,
         title: formatDayMonthLabel(dateKey),

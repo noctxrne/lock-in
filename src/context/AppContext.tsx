@@ -280,6 +280,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const monthKeyRef = useRef(state.monthKey);
+  const reportYearRef = useRef(state.selectedReportYear);
+  monthKeyRef.current = state.monthKey;
+  reportYearRef.current = state.selectedReportYear;
+  const [isForeground, setIsForeground] = useState(() => RNAppState.currentState === "active");
+
   const loadReport = useCallback(async (year: number) => {
     const [summary, years] = await Promise.all([getReportSummary(year), getYearsWithSessions()]);
     dispatch({ type: "SET_REPORT_SUMMARY", payload: summary });
@@ -294,37 +300,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         pushToast("info", "An open session was auto-closed at work end.");
       }
 
-      const [settings, sessions, activeSession, auditLogs, todayLeave] = await Promise.all([
+      const monthKey = monthKeyRef.current;
+      const reportYear = reportYearRef.current;
+
+      const [settings, activeSession, auditLogs, todayLeave] = await Promise.all([
         getSettings(),
-        getSessionsByMonth(state.monthKey),
         getActiveSession(),
         listAuditLogs(500),
         getPaidLeaveByDate(getTodayDateKey(new Date())),
       ]);
 
       dispatch({ type: "SET_SETTINGS", payload: settings });
-      dispatch({ type: "SET_SESSIONS", payload: sessions });
       dispatch({ type: "SET_ACTIVE_SESSION", payload: activeSession });
       dispatch({ type: "SET_AUDIT_LOGS", payload: auditLogs });
       dispatch({ type: "SET_ACTIVE_LEAVE_TYPE", payload: (todayLeave?.leave_type as LeaveType) ?? null });
 
-      await Promise.all([loadMonth(state.monthKey), loadReport(state.selectedReportYear)]);
+      await Promise.all([loadMonth(monthKey), loadReport(reportYear)]);
     } catch (error) {
       pushToast("error", error instanceof Error ? error.message : "Something went wrong.");
     } finally {
       dispatch({ type: "SET_LOADING", payload: false });
       dispatch({ type: "SET_READY", payload: true });
     }
-  }, [loadMonth, loadReport, pushToast, state.monthKey, state.selectedReportYear]);
+  }, [loadMonth, loadReport, pushToast]);
 
   useEffect(() => {
-    InteractionManager.runAfterInteractions(() => {
+    const task = InteractionManager.runAfterInteractions(() => {
       void (async () => {
         const granted = await requestNotificationPermissions();
         dispatch({ type: "SET_NOTIFICATION_PERMISSION", payload: granted });
         await refreshAll();
       })();
     });
+    return () => {
+      task.cancel();
+    };
   }, [refreshAll]);
 
   useEffect(() => {
@@ -337,7 +347,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
 
     const subscription = RNAppState.addEventListener("change", (nextState) => {
-      if (nextState === "active") {
+      const active = nextState === "active";
+      setIsForeground(active);
+      if (active) {
         void handleActiveSessionCheck();
       }
     });
@@ -348,7 +360,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [pushToast, refreshAll]);
 
   useEffect(() => {
-    if (!state.activeSession) {
+    if (!state.activeSession || !isForeground) {
       return;
     }
 
@@ -376,7 +388,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => {
       clearTimeout(timer);
     };
-  }, [pushToast, refreshAll, state.activeSession, state.settings.workEndTime]);
+  }, [isForeground, pushToast, refreshAll, state.activeSession, state.settings.workEndTime]);
 
   const syncNotificationsForActiveSession = useCallback(async () => {
     await cancelAllLockInNotifications();
@@ -541,25 +553,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [resolvedDarkMode, state],
   );
 
-  return (
-    <AppContext.Provider
-      value={{
-        state: resolvedState,
-        refreshAll,
-        setMonthKey,
-        setSelectedReportYear,
-        setThemeMode,
-        markActivitySeen,
-        updateAppSetting,
-        saveAppSettings,
-        pushToast,
-        dismissToast,
-        actions,
-      }}
-    >
-      {children}
-    </AppContext.Provider>
+  const contextValue = useMemo<AppContextValue>(
+    () => ({
+      state: resolvedState,
+      refreshAll,
+      setMonthKey,
+      setSelectedReportYear,
+      setThemeMode,
+      markActivitySeen,
+      updateAppSetting,
+      saveAppSettings,
+      pushToast,
+      dismissToast,
+      actions,
+    }),
+    [
+      resolvedState,
+      refreshAll,
+      setMonthKey,
+      setSelectedReportYear,
+      setThemeMode,
+      markActivitySeen,
+      updateAppSetting,
+      saveAppSettings,
+      pushToast,
+      dismissToast,
+      actions,
+    ],
   );
+
+  return <AppContext.Provider value={contextValue}>{children}</AppContext.Provider>;
 }
 
 export function useAppContext() {

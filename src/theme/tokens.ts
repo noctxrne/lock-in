@@ -220,8 +220,8 @@ export type ThemeTokens = {
   motion: typeof motion;
 };
 
-export function getThemeTokens(darkMode: boolean): ThemeTokens {
-  return {
+function buildThemeTokens(darkMode: boolean): ThemeTokens {
+  return Object.freeze({
     darkMode,
     colors: darkMode ? darkColors : lightColors,
     spacing,
@@ -231,5 +231,12 @@ export function getThemeTokens(darkMode: boolean): ThemeTokens {
     tabularNums: tabularNumsStyle,
     elevation,
     motion,
-  };
+  });
+}
+
+const LIGHT_THEME_TOKENS = buildThemeTokens(false);
+const DARK_THEME_TOKENS = buildThemeTokens(true);
+
+export function getThemeTokens(darkMode: boolean): ThemeTokens {
+  return darkMode ? DARK_THEME_TOKENS : LIGHT_THEME_TOKENS;
 }

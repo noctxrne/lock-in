@@ -41,16 +41,32 @@ async function getBreaksForSessionIds(sessionIds: number[]) {
   );
 }
 
+async function attachBreaksToSessions(sessions: SessionRecord[]): Promise<SessionWithBreaks[]> {
+  if (sessions.length === 0) {
+    return [];
+  }
+  const breaks = await getBreaksForSessionIds(sessions.map((item) => item.id));
+  const breaksBySessionId = new Map<number, BreakRecord[]>();
+  for (const item of breaks) {
+    const bucket = breaksBySessionId.get(item.session_id);
+    if (bucket) {
+      bucket.push(item);
+    } else {
+      breaksBySessionId.set(item.session_id, [item]);
+    }
+  }
+  return sessions.map((session) => ({
+    ...session,
+    breaks: breaksBySessionId.get(session.id) ?? [],
+  }));
+}
+
 export async function getSessions(): Promise<SessionWithBreaks[]> {
   const db = await getDb();
   const sessions = await db.getAllAsync<SessionRecord>(
     "SELECT * FROM sessions ORDER BY date DESC, created_at DESC",
   );
-  const breaks = await getBreaksForSessionIds(sessions.map((item) => item.id));
-  return sessions.map((session) => ({
-    ...session,
-    breaks: breaks.filter((item) => item.session_id === session.id),
-  }));
+  return attachBreaksToSessions(sessions);
 }
 
 export async function getSessionsByMonth(monthKey: string): Promise<SessionWithBreaks[]> {
@@ -59,11 +75,7 @@ export async function getSessionsByMonth(monthKey: string): Promise<SessionWithB
     "SELECT * FROM sessions WHERE date >= ? AND date <= ? ORDER BY date DESC, created_at DESC",
     [`${monthKey}-01`, `${monthKey}-31`],
   );
-  const breaks = await getBreaksForSessionIds(sessions.map((item) => item.id));
-  return sessions.map((session) => ({
-    ...session,
-    breaks: breaks.filter((item) => item.session_id === session.id),
-  }));
+  return attachBreaksToSessions(sessions);
 }
 
 export async function getSessionsByYear(year: number): Promise<SessionWithBreaks[]> {
@@ -72,11 +84,7 @@ export async function getSessionsByYear(year: number): Promise<SessionWithBreaks
     "SELECT * FROM sessions WHERE date >= ? AND date <= ? ORDER BY date ASC, created_at ASC",
     [`${year}-01-01`, `${year}-12-31`],
   );
-  const breaks = await getBreaksForSessionIds(sessions.map((item) => item.id));
-  return sessions.map((session) => ({
-    ...session,
-    breaks: breaks.filter((item) => item.session_id === session.id),
-  }));
+  return attachBreaksToSessions(sessions);
 }
 
 export async function getSessionsForDate(date: string): Promise<SessionWithBreaks[]> {
@@ -85,11 +93,19 @@ export async function getSessionsForDate(date: string): Promise<SessionWithBreak
     "SELECT * FROM sessions WHERE date = ? ORDER BY created_at DESC",
     [date],
   );
-  const breaks = await getBreaksForSessionIds(sessions.map((item) => item.id));
-  return sessions.map((session) => ({
-    ...session,
-    breaks: breaks.filter((item) => item.session_id === session.id),
-  }));
+  return attachBreaksToSessions(sessions);
+}
+
+export async function getPrimaryWorkedSecondsByDate(): Promise<Record<string, number>> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ date: string; working_hours_sec: number }>(
+    "SELECT date, working_hours_sec FROM sessions WHERE is_primary = 1",
+  );
+  const map: Record<string, number> = {};
+  for (const row of rows) {
+    map[row.date] = row.working_hours_sec;
+  }
+  return map;
 }
 
 export async function getSessionById(sessionId: number): Promise<SessionWithBreaks | null> {
@@ -167,60 +183,55 @@ async function ensurePrimarySession(dbSessionDate: string, preferredId?: number)
   });
 }
 
-async function recalculateSessionStats(sessionId: number) {
-  const db = await getDb();
-  const session = await db.getFirstAsync<SessionRecord>("SELECT * FROM sessions WHERE id = ?", [sessionId]);
-  if (!session || !session.punch_in || !session.punch_out) {
-    return;
-  }
-  const breaks = await db.getAllAsync<BreakRecord>(
-    "SELECT * FROM breaks WHERE session_id = ? ORDER BY break_in ASC",
-    [sessionId],
-  );
-  const settings = getSessionSettingsSnapshot(session);
-  const paidLeave = await getPaidLeaveByDate(session.date);
-  const isHalfDay = paidLeave?.leave_type === "half_day" || paidLeave?.leave_type === "half_day_morning" || paidLeave?.leave_type === "half_day_afternoon";
-
-  const calculations = calculateSessionMetrics({
-    date: session.date,
-    punchIn: session.punch_in,
-    punchOut: session.punch_out,
-    breaks,
-    settings,
-    isHalfDay,
-  });
-
-  await withTransaction(async (tx) => {
-    await tx.runAsync(
-      `UPDATE sessions
-       SET working_hours_sec = ?, overtime_sec = ?, shortfall_sec = ?, updated_at = ?
-       WHERE id = ?`,
-      [
-        calculations.workingHoursSec,
-        session.is_primary ? calculations.overtimeSec : 0,
-        session.is_primary ? calculations.shortfallSec : 0,
-        toIso(new Date()),
-        sessionId,
-      ],
-    );
-  });
-}
-
 async function syncDateCalculations(date: string) {
   const db = await getDb();
   const sessions = await db.getAllAsync<SessionRecord>("SELECT * FROM sessions WHERE date = ?", [date]);
-  const primary = sessions.find((item) => item.is_primary === 1);
-  for (const session of sessions) {
-    await recalculateSessionStats(session.id);
-    if (primary && session.id !== primary.id) {
-      await withTransaction(async (tx) => {
+  if (sessions.length === 0) {
+    return;
+  }
+
+  const [sessionsWithBreaks, paidLeave] = await Promise.all([
+    attachBreaksToSessions(sessions),
+    getPaidLeaveByDate(date),
+  ]);
+  const primary = sessionsWithBreaks.find((item) => item.is_primary === 1);
+  const isHalfDay =
+    paidLeave?.leave_type === "half_day" ||
+    paidLeave?.leave_type === "half_day_morning" ||
+    paidLeave?.leave_type === "half_day_afternoon";
+  const nowIso = toIso(new Date());
+
+  await withTransaction(async (tx) => {
+    for (const session of sessionsWithBreaks) {
+      if (session.punch_in && session.punch_out) {
+        const calculations = calculateSessionMetrics({
+          date: session.date,
+          punchIn: session.punch_in,
+          punchOut: session.punch_out,
+          breaks: session.breaks,
+          settings: getSessionSettingsSnapshot(session),
+          isHalfDay,
+        });
+        await tx.runAsync(
+          `UPDATE sessions
+           SET working_hours_sec = ?, overtime_sec = ?, shortfall_sec = ?, updated_at = ?
+           WHERE id = ?`,
+          [
+            calculations.workingHoursSec,
+            session.is_primary ? calculations.overtimeSec : 0,
+            session.is_primary ? calculations.shortfallSec : 0,
+            nowIso,
+            session.id,
+          ],
+        );
+      } else if (primary && session.id !== primary.id) {
         await tx.runAsync(
           "UPDATE sessions SET overtime_sec = 0, shortfall_sec = 0, updated_at = ? WHERE id = ?",
-          [toIso(new Date()), session.id],
+          [nowIso, session.id],
         );
-      });
+      }
     }
-  }
+  });
 }
 
 export async function punchIn() {
@@ -448,14 +459,13 @@ export async function updateSession(payload: {
   punchOut: string | null;
   breaks: Array<{ id?: number; break_in: string; break_out: string | null }>;
 }) {
-  const sessions = await getSessions();
-  const current = sessions.find((item) => item.id === payload.sessionId);
+  const current = await getSessionById(payload.sessionId);
   if (!current) {
     throw new Error("Session not found.");
   }
   if (!payload.punchOut) {
-    const otherActive = sessions.find((item) => item.id !== payload.sessionId && !item.punch_out);
-    if (otherActive) {
+    const otherActive = await getActiveSession();
+    if (otherActive && otherActive.id !== payload.sessionId) {
       throw new Error("Another active session already exists. Finish it before setting this session as active.");
     }
   }
