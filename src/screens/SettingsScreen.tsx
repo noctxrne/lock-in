@@ -365,7 +365,6 @@ export function SettingsScreen() {
         <Text style={{ color: infoTextColor }}>Leave Indicator shows remaining leaves for the current month and taken leaves for previous months.</Text>
         <Text style={{ color: infoTextColor }}>Carry Over keeps unused casual or sick leaves moving to the next month within the same year.</Text>
         <Text style={{ color: infoTextColor }}>If leave used goes above the annual counts, the app shows a warning to resolve it.</Text>
-        <Text style={{ color: infoTextColor }}>Use Hide WFH in reports to view in-office work only.</Text>
         <Text style={{ color: infoTextColor }}>Only the primary session affects month balance.</Text>
         <Text style={{ color: infoTextColor }}>No Primary means attention required.</Text>
         <Text style={{ color: infoTextColor }}>Work settings apply after you save them.</Text>

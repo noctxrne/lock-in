@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Animated, Easing, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Animated, Easing, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { CenteredModal } from "@/components/CenteredModal";
 import { PunchButton } from "@/components/PunchButton";
 import { SessionCard } from "@/components/SessionCard";
@@ -21,7 +21,6 @@ export function MonthlyListSubView({
   const { state, actions, saveAppSettings, pushToast } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
   const monthAnim = useRef(new Animated.Value(1)).current;
-  const [excludeWorkFromHome, setExcludeWorkFromHome] = useState(false);
   const [leaveModalVisible, setLeaveModalVisible] = useState(false);
   const [casualDraft, setCasualDraft] = useState(String(state.settings.annualCasualLeaveCount));
   const [sickDraft, setSickDraft] = useState(String(state.settings.annualSickLeaveCount));
@@ -30,15 +29,12 @@ export function MonthlyListSubView({
   );
   const daysNeedingPrimary = visibleDays.filter((item) => item.sessions.length > 0 && !item.primarySession);
   const totals = state.daySummaries.reduce(
-    (accumulator, item) => {
-      const excludeThisDay = excludeWorkFromHome && item.isWorkFromHome;
-      return {
-        workedSec: accumulator.workedSec + (excludeThisDay ? 0 : item.totalWorkingHoursSec),
-        presentDays: accumulator.presentDays + (excludeThisDay ? 0 : item.sessions.length > 0 || item.isWorkFromHome ? 1 : 0),
-        creditSec: accumulator.creditSec + item.overtimeSec,
-        shortageSec: accumulator.shortageSec + item.shortfallSec,
-      };
-    },
+    (accumulator, item) => ({
+      workedSec: accumulator.workedSec + item.totalWorkingHoursSec,
+      presentDays: accumulator.presentDays + (item.sessions.length > 0 || item.isWorkFromHome ? 1 : 0),
+      creditSec: accumulator.creditSec + item.overtimeSec,
+      shortageSec: accumulator.shortageSec + item.shortfallSec,
+    }),
     { workedSec: 0, presentDays: 0, creditSec: 0, shortageSec: 0 },
   );
   const selectedMonthSummary = (state.reportSummary?.months ?? []).find((item) => item.monthKey === state.monthKey);
@@ -47,11 +43,9 @@ export function MonthlyListSubView({
   const currentMonthKey = getMonthKey();
   const isFutureMonth = state.monthKey > currentMonthKey;
   const isPastMonth = state.monthKey < currentMonthKey;
-  const summarySubtitle = excludeWorkFromHome
-    ? "In-office totals only"
-    : isFutureMonth
-      ? "Future month preview"
-      : "Month totals";
+  const summarySubtitle = isFutureMonth
+    ? "Future month preview"
+    : "Month totals";
   const totalWorkedValue = isFutureMonth ? EMPTY_VALUE : formatCompactDuration(totals.workedSec);
   const daysPresentValue = isFutureMonth ? EMPTY_VALUE : String(totals.presentDays);
   const monthNetValue = isFutureMonth ? EMPTY_VALUE : formatSignedDuration(netSec);
@@ -134,13 +128,6 @@ export function MonthlyListSubView({
         <View style={styles.headerBlock}>
           <Text style={[styles.headerTitle, { color: tokens.colors.text.primary }]}>Report Summary</Text>
           <Text style={[styles.headerSubtitle, { color: tokens.colors.text.secondary }]}>{summarySubtitle}</Text>
-        </View>
-        <View style={[styles.filterRow, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.border }]}>
-          <View style={styles.filterTextWrap}>
-            <Text style={[styles.filterTitle, { color: tokens.colors.text.primary }]}>Hide WFH</Text>
-            <Text style={[styles.filterSubtitle, { color: tokens.colors.text.secondary }]}>Show in-office days and hours only</Text>
-          </View>
-          <Switch value={excludeWorkFromHome} onValueChange={setExcludeWorkFromHome} />
         </View>
         {daysNeedingPrimary.length > 0 ? (
           <View style={[styles.warningCard, { backgroundColor: tokens.colors.background.secondary, borderColor: tokens.colors.danger }]}>
@@ -360,28 +347,6 @@ const styles = StyleSheet.create({
   },
   headerSubtitle: {
     fontSize: 12,
-  },
-  filterRow: {
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-  },
-  filterTextWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  filterTitle: {
-    fontSize: 12.5,
-    fontWeight: "700",
-  },
-  filterSubtitle: {
-    fontSize: 11.5,
-    lineHeight: 15,
   },
   statsGrid: {
     flexDirection: "row",
