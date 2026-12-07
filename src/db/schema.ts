@@ -70,6 +70,8 @@ export const SCHEMA_SQL = [
   `CREATE INDEX IF NOT EXISTS idx_sessions_date ON sessions(date);`,
   `CREATE INDEX IF NOT EXISTS idx_breaks_session_id ON breaks(session_id);`,
   `CREATE INDEX IF NOT EXISTS idx_paid_leave_date ON paid_leave_days(date);`,
+  `CREATE INDEX IF NOT EXISTS idx_overtime_offsets_target_date ON overtime_offsets(target_date);`,
+  `CREATE INDEX IF NOT EXISTS idx_overtime_offsets_source_year ON overtime_offsets(source_year);`,
   `CREATE INDEX IF NOT EXISTS idx_work_from_home_date ON work_from_home_days(date);`,
   `CREATE INDEX IF NOT EXISTS idx_day_notes_date ON day_notes(date);`,
   `CREATE INDEX IF NOT EXISTS idx_audit_log_timestamp ON audit_log(timestamp DESC);`,

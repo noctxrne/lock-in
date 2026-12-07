@@ -8,10 +8,12 @@ export async function getDb() {
   if (!databasePromise) {
     databasePromise = (async () => {
       const db = await SQLite.openDatabaseAsync("lock-in.db");
-      await db.execAsync("PRAGMA foreign_keys = ON;");
-      for (const statement of SCHEMA_SQL) {
-        await db.execAsync(statement);
-      }
+      await db.execAsync([
+        "PRAGMA journal_mode = WAL;",
+        "PRAGMA synchronous = NORMAL;",
+        "PRAGMA foreign_keys = ON;",
+        ...SCHEMA_SQL,
+      ].join("\n"));
       const paidLeaveColumns = await db.getAllAsync<{ name: string }>("PRAGMA table_info(paid_leave_days)");
       if (!paidLeaveColumns.some((column) => column.name === "leave_type")) {
         await db.execAsync("ALTER TABLE paid_leave_days ADD COLUMN leave_type TEXT DEFAULT 'sick';");
