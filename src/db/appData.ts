@@ -45,12 +45,82 @@ export type AppDataPayload = {
   auditLogs?: ExportAuditLog[];
 };
 
+function isValidDateKey(date: unknown): date is string {
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return false;
+  }
+  const [year, month, day] = date.split("-").map(Number);
+  const parsed = new Date(year, month - 1, day);
+  return parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day;
+}
+
+function isValidTimeHHMM(value: unknown): value is string {
+  return typeof value === "string" && /^([01]\d|2[0-3]):([0-5]\d)$/.test(value);
+}
+
+function toTimeMinutes(value: string) {
+  const [hours, minutes] = value.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
+function sanitizeSettings(raw: unknown, fallback: Settings = defaultSettings()): Settings {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return fallback;
+  }
+  const input = raw as Partial<Record<keyof Settings, unknown>>;
+  const workStartTime = isValidTimeHHMM(input.workStartTime) ? input.workStartTime : fallback.workStartTime;
+  const workEndTime =
+    isValidTimeHHMM(input.workEndTime) && toTimeMinutes(input.workEndTime) > toTimeMinutes(workStartTime)
+      ? input.workEndTime
+      : toTimeMinutes(fallback.workEndTime) > toTimeMinutes(workStartTime)
+        ? fallback.workEndTime
+        : "23:59";
+  const requiredWorkHours =
+    typeof input.requiredWorkHours === "number" && Number.isFinite(input.requiredWorkHours) && input.requiredWorkHours > 0
+      ? input.requiredWorkHours
+      : fallback.requiredWorkHours;
+  const breakAllowanceMinutes =
+    typeof input.breakAllowanceMinutes === "number" && Number.isFinite(input.breakAllowanceMinutes) && input.breakAllowanceMinutes >= 0
+      ? Math.floor(input.breakAllowanceMinutes)
+      : fallback.breakAllowanceMinutes;
+  const breakWarningThresholdMinutes =
+    typeof input.breakWarningThresholdMinutes === "number"
+    && Number.isFinite(input.breakWarningThresholdMinutes)
+    && input.breakWarningThresholdMinutes >= 0
+    && input.breakWarningThresholdMinutes <= breakAllowanceMinutes
+      ? Math.floor(input.breakWarningThresholdMinutes)
+      : Math.min(fallback.breakWarningThresholdMinutes, breakAllowanceMinutes);
+  const annualCasualLeaveCount =
+    typeof input.annualCasualLeaveCount === "number" && Number.isFinite(input.annualCasualLeaveCount) && input.annualCasualLeaveCount >= 0
+      ? Math.floor(input.annualCasualLeaveCount)
+      : fallback.annualCasualLeaveCount;
+  const annualSickLeaveCount =
+    typeof input.annualSickLeaveCount === "number" && Number.isFinite(input.annualSickLeaveCount) && input.annualSickLeaveCount >= 0
+      ? Math.floor(input.annualSickLeaveCount)
+      : fallback.annualSickLeaveCount;
+
+  return {
+    workStartTime,
+    workEndTime,
+    requiredWorkHours,
+    breakAllowanceMinutes,
+    darkMode: typeof input.darkMode === "boolean" ? input.darkMode : fallback.darkMode,
+    breakWarningThresholdMinutes,
+    annualCasualLeaveCount,
+    annualSickLeaveCount,
+    casualLeaveCarryOver:
+      typeof input.casualLeaveCarryOver === "boolean" ? input.casualLeaveCarryOver : fallback.casualLeaveCarryOver,
+    sickLeaveCarryOver:
+      typeof input.sickLeaveCarryOver === "boolean" ? input.sickLeaveCarryOver : fallback.sickLeaveCarryOver,
+  };
+}
+
 function safeParseSettings(value: string | null | undefined) {
   if (!value) {
     return defaultSettings();
   }
   try {
-    return JSON.parse(value) as Settings;
+    return sanitizeSettings(JSON.parse(value));
   } catch {
     return defaultSettings();
   }
@@ -251,39 +321,73 @@ export function normalizePayload(raw: string): AppDataPayload {
   try {
     const parsed = JSON.parse(raw) as Partial<AppDataPayload>;
     if (parsed && Array.isArray(parsed.sessions)) {
+      const sanitizedTopSettings = parsed.settings ? sanitizeSettings(parsed.settings) : undefined;
       return {
         version: 1,
         exportedAt: typeof parsed.exportedAt === "string" ? parsed.exportedAt : toIso(new Date()),
-        settings: parsed.settings,
-        sessions: parsed.sessions.map((session) => ({
-          date: session.date ?? "",
-          punchIn: session.punchIn ?? null,
-          punchOut: session.punchOut ?? null,
-          isManual: Boolean(session.isManual),
-          isAutoOut: Boolean(session.isAutoOut),
-          isPrimary: session.isPrimary !== false,
-          settings: session.settings ?? defaultSettings(),
-          breaks: Array.isArray(session.breaks)
-            ? session.breaks.map((item) => ({
-                breakIn: item.breakIn,
-                breakOut: item.breakOut ?? null,
-              }))
-            : [],
-        })),
+        settings: sanitizedTopSettings,
+        sessions: parsed.sessions
+          .filter((session) => session && isValidDateKey(session.date))
+          .map((session) => ({
+            date: session.date,
+            punchIn: typeof session.punchIn === "string" ? session.punchIn : null,
+            punchOut: typeof session.punchOut === "string" ? session.punchOut : null,
+            isManual: Boolean(session.isManual),
+            isAutoOut: Boolean(session.isAutoOut),
+            isPrimary: session.isPrimary !== false,
+            settings: sanitizeSettings(session.settings, sanitizedTopSettings ?? defaultSettings()),
+            breaks: Array.isArray(session.breaks)
+              ? session.breaks
+                  .filter((item) => item && typeof item.breakIn === "string")
+                  .map((item) => ({
+                    breakIn: item.breakIn,
+                    breakOut: typeof item.breakOut === "string" ? item.breakOut : null,
+                  }))
+              : [],
+          })),
         paidLeaveDates: Array.isArray(parsed.paidLeaveDates)
-          ? parsed.paidLeaveDates.map((item) =>
-              typeof item === "string"
-                ? { date: item, leaveType: "paid" as LeaveType }
-                : {
-                    date: item.date ?? "",
-                    leaveType: isValidLeaveType(item.leaveType) ? item.leaveType : "paid",
-                  },
+          ? parsed.paidLeaveDates
+              .map((item) =>
+                typeof item === "string"
+                  ? { date: item, leaveType: "paid" as LeaveType }
+                  : item && typeof item === "object"
+                    ? {
+                        date: typeof item.date === "string" ? item.date : "",
+                        leaveType: isValidLeaveType(item.leaveType) ? item.leaveType : ("paid" as LeaveType),
+                      }
+                    : { date: "", leaveType: "paid" as LeaveType },
+              )
+              .filter((item) => isValidDateKey(item.date))
+          : [],
+        workFromHomeDates: Array.isArray(parsed.workFromHomeDates)
+          ? parsed.workFromHomeDates.filter((date) => isValidDateKey(date))
+          : [],
+        dayNotes: Array.isArray(parsed.dayNotes)
+          ? parsed.dayNotes
+              .filter((item) => item && isValidDateKey(item.date) && typeof item.note === "string" && item.note.trim().length > 0)
+              .map((item) => ({ date: item.date, note: item.note.trim() }))
+          : [],
+        overtimeOffsets: Array.isArray(parsed.overtimeOffsets)
+          ? parsed.overtimeOffsets.filter(
+              (item) =>
+                item
+                && isValidDateKey(item.targetDate)
+                && typeof item.sourceYear === "number"
+                && Number.isFinite(item.sourceYear)
+                && typeof item.appliedSeconds === "number"
+                && Number.isFinite(item.appliedSeconds)
+                && item.appliedSeconds >= 0,
             )
           : [],
-        workFromHomeDates: Array.isArray(parsed.workFromHomeDates) ? parsed.workFromHomeDates : [],
-        dayNotes: Array.isArray(parsed.dayNotes) ? parsed.dayNotes : [],
-        overtimeOffsets: Array.isArray(parsed.overtimeOffsets) ? parsed.overtimeOffsets : [],
-        auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : undefined,
+        auditLogs: Array.isArray(parsed.auditLogs)
+          ? parsed.auditLogs.filter(
+              (item) =>
+                item
+                && typeof item.eventType === "string"
+                && typeof item.description === "string"
+                && typeof item.timestamp === "string",
+            )
+          : undefined,
       };
     }
   } catch {

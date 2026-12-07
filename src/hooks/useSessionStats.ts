@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAppContext } from "@/context/AppContext";
+import { useAppActive } from "@/hooks/useAppActive";
+import { isHalfDayLeaveType } from "@/utils/leaveUtils";
 import {
   calculateBreakDurationSec,
   calculateLateArrivalSec,
@@ -11,17 +13,19 @@ import { toIso } from "@/utils/formatters";
 
 export function useSessionStats(currentDate?: Date) {
   const { state } = useAppContext();
+  const isAppActive = useAppActive();
   const [internalNow, setInternalNow] = useState(() => new Date());
 
   useEffect(() => {
-    if (currentDate) {
+    if (currentDate || !isAppActive || !state.activeSession) {
       return;
     }
+    setInternalNow(new Date());
     const interval = setInterval(() => {
       setInternalNow(new Date());
     }, 1000);
     return () => clearInterval(interval);
-  }, [currentDate]);
+  }, [currentDate, isAppActive, state.activeSession]);
 
   const now = currentDate ?? internalNow;
   const nowIso = useMemo(() => toIso(now), [now]);
@@ -29,7 +33,7 @@ export function useSessionStats(currentDate?: Date) {
   return useMemo(() => {
     const active = state.activeSession;
     const breakDurationSec = active ? calculateBreakDurationSec(active.breaks, nowIso) : 0;
-    const isHalfDay = state.activeLeaveType === "half_day" || state.activeLeaveType === "half_day_morning" || state.activeLeaveType === "half_day_afternoon";
+    const isHalfDay = isHalfDayLeaveType(state.activeLeaveType);
     const isHalfDayMorning = state.activeLeaveType === "half_day_morning";
     const lateArrivalSec = active ? calculateLateArrivalSec(active.date, active.punch_in, state.settings, isHalfDayMorning) : 0;
     const breakAllowanceUsedSec = active

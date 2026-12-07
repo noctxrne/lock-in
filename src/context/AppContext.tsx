@@ -11,9 +11,8 @@ import {
   createManualSession,
   deleteSession,
   getActiveSession,
-  getDaySummaries,
+  getMonthData,
   getReportSummary,
-  getSessionsByMonth,
   getYearsWithSessions,
   markDateAsPaidLeaveWithType,
   markDateAsWorkFromHome,
@@ -26,7 +25,7 @@ import {
   updateSession,
 } from "@/db/sessions";
 import { AuditLogRecord, DaySummary, LeaveType, ReportSummary, SessionWithBreaks, Settings, ToastMessage } from "@/types";
-import { getMonthKey, getTodayDateKey, toDateTimeOnDate } from "@/utils/formatters";
+import { getMonthKey, getTodayDateKey, parseLocalDateTime, toDateTimeOnDate } from "@/utils/formatters";
 import { isHalfDayLeaveType } from "@/utils/leaveUtils";
 import {
   cancelAllLockInNotifications,
@@ -158,6 +157,10 @@ const initialState: AppState = {
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
   const latestMonthRequestRef = useRef(initialMonthKey);
+  const monthKeyRef = useRef(state.monthKey);
+  const reportYearRef = useRef(state.selectedReportYear);
+  monthKeyRef.current = state.monthKey;
+  reportYearRef.current = state.selectedReportYear;
 
   const pushToast = useCallback((type: ToastMessage["type"], message: string) => {
     const id = `${Date.now()}-${Math.random()}`;
@@ -168,20 +171,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     dispatch({ type: "DISMISS_TOAST", payload: id });
   }, []);
 
-  const loadMonth = useCallback(async (monthKey: string) => {
+  const loadMonth = useCallback(async (monthKey: string, preloadedSettings?: Settings) => {
     latestMonthRequestRef.current = monthKey;
-    const [summary, sessions] = await Promise.all([
-      getDaySummaries(monthKey),
-      getSessionsByMonth(monthKey),
-    ]);
+    const { summaries, sessions } = await getMonthData(monthKey, preloadedSettings);
     if (latestMonthRequestRef.current === monthKey) {
-      dispatch({ type: "SET_DAY_SUMMARIES", payload: summary });
+      dispatch({ type: "SET_DAY_SUMMARIES", payload: summaries });
       dispatch({ type: "SET_SESSIONS", payload: sessions });
     }
   }, []);
 
-  const loadReport = useCallback(async (year: number) => {
-    const [summary, years] = await Promise.all([getReportSummary(year), getYearsWithSessions()]);
+  const loadReport = useCallback(async (year: number, preloadedSettings?: Settings) => {
+    const [summary, years] = await Promise.all([
+      getReportSummary(year, preloadedSettings),
+      getYearsWithSessions(),
+    ]);
     dispatch({ type: "SET_REPORT_SUMMARY", payload: summary });
     dispatch({ type: "SET_REPORT_YEARS", payload: years });
   }, []);
@@ -194,28 +197,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         pushToast("info", "An open session was auto-closed at Work End Time.");
       }
 
-      const [settings, sessions, activeSession, auditLogs, todayLeave] = await Promise.all([
+      const [settings, activeSession, auditLogs, todayLeave] = await Promise.all([
         getSettings(),
-        getSessionsByMonth(state.monthKey),
         getActiveSession(),
         listAuditLogs(),
         getPaidLeaveByDate(getTodayDateKey(new Date())),
       ]);
 
       dispatch({ type: "SET_SETTINGS", payload: settings });
-      dispatch({ type: "SET_SESSIONS", payload: sessions });
       dispatch({ type: "SET_ACTIVE_SESSION", payload: activeSession });
       dispatch({ type: "SET_AUDIT_LOGS", payload: auditLogs });
       dispatch({ type: "SET_ACTIVE_LEAVE_TYPE", payload: todayLeave?.leave_type as LeaveType ?? null });
 
-      await Promise.all([loadMonth(state.monthKey), loadReport(state.selectedReportYear)]);
+      await Promise.all([
+        loadMonth(monthKeyRef.current, settings),
+        loadReport(reportYearRef.current, settings),
+      ]);
     } catch (error) {
       pushToast("error", error instanceof Error ? error.message : "Something went wrong.");
     } finally {
       dispatch({ type: "SET_LOADING", payload: false });
       dispatch({ type: "SET_READY", payload: true });
     }
-  }, [loadMonth, loadReport, pushToast, state.monthKey, state.selectedReportYear]);
+  }, [loadMonth, loadReport, pushToast]);
 
   useEffect(() => {
     InteractionManager.runAfterInteractions(() => {
@@ -253,7 +257,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     const workEnd = toDateTimeOnDate(state.activeSession.date, state.settings.workEndTime);
-    const msUntilEnd = workEnd.getTime() - Date.now();
+    const punchedInAfterWorkEnd = Boolean(
+      state.activeSession.punch_in
+      && parseLocalDateTime(state.activeSession.punch_in).getTime() >= workEnd.getTime(),
+    );
+    const nextTriggerTime = punchedInAfterWorkEnd && getTodayDateKey(new Date()) === state.activeSession.date
+      ? new Date(`${state.activeSession.date}T00:00:00`).getTime() + 24 * 3600 * 1000
+      : workEnd.getTime();
+    const msUntilTrigger = nextTriggerTime - Date.now();
 
     const timer = setTimeout(() => {
       void (async () => {
@@ -263,7 +274,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           await refreshAll();
         }
       })();
-    }, Math.max(1000, msUntilEnd));
+    }, Math.max(1000, msUntilTrigger));
 
     return () => {
       clearTimeout(timer);
@@ -283,6 +294,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const leaveType = dateLeave?.leave_type;
     const isHalfDayMorning = leaveType === "half_day_morning";
     const isHalfDay = isHalfDayLeaveType(leaveType);
+    const isOnBreak = active.breaks.some((item) => !item.break_out);
     const breakUsedSec = getBreakAllowanceUsedSec({
       date: active.date,
       punchIn: active.punch_in,
@@ -293,12 +305,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
     if (state.notificationPermissionGranted) {
       await scheduleAutoPunchOutNotification(active.date, latestSettings);
-      await scheduleBreakWarningNotification({
-        breakUsedSec,
-        date: active.date,
-        settings: latestSettings,
-        isHalfDay,
-      });
+      if (isOnBreak) {
+        await scheduleBreakWarningNotification({
+          breakUsedSec,
+          date: active.date,
+          settings: latestSettings,
+          isHalfDay,
+        });
+      }
     } else {
       pushToast("info", "Notifications are off, so Lock-In will use in-app reminders.");
     }
@@ -407,10 +421,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const setMonthKey = useCallback(
     async (monthKey: string) => {
+      const prevYear = reportYearRef.current;
       dispatch({ type: "SET_MONTH_KEY", payload: monthKey });
       const reportYear = Number(monthKey.slice(0, 4));
-      dispatch({ type: "SET_REPORT_YEAR", payload: reportYear });
-      await Promise.all([loadMonth(monthKey), loadReport(reportYear)]);
+      if (reportYear !== prevYear) {
+        dispatch({ type: "SET_REPORT_YEAR", payload: reportYear });
+        await Promise.all([loadMonth(monthKey), loadReport(reportYear)]);
+      } else {
+        await loadMonth(monthKey);
+      }
     },
     [loadMonth, loadReport],
   );
@@ -423,20 +442,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [loadReport],
   );
 
+  const contextValue = useMemo<AppContextValue>(
+    () => ({
+      state,
+      refreshAll,
+      setMonthKey,
+      setSelectedReportYear,
+      updateAppSetting,
+      saveAppSettings,
+      pushToast,
+      dismissToast,
+      actions,
+    }),
+    [
+      actions,
+      dismissToast,
+      pushToast,
+      refreshAll,
+      saveAppSettings,
+      setMonthKey,
+      setSelectedReportYear,
+      state,
+      updateAppSetting,
+    ],
+  );
+
   return (
-    <AppContext.Provider
-      value={{
-        state,
-        refreshAll,
-        setMonthKey,
-        setSelectedReportYear,
-        updateAppSetting,
-        saveAppSettings,
-        pushToast,
-        dismissToast,
-        actions,
-      }}
-    >
+    <AppContext.Provider value={contextValue}>
       {children}
     </AppContext.Provider>
   );

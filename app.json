@@ -15,8 +15,7 @@
       },
       "permissions": [
         "POST_NOTIFICATIONS"
-      ],
-      "runtimeVersion": "1.0.0"
+      ]
     },
     "plugins": [
       "expo-sqlite",
@@ -31,13 +30,7 @@
         "projectId": "a4f73e74-c818-4409-889f-43fabbdf36ec"
       }
     },
-    "updates": {
-      "url": "https://u.expo.dev/a4f73e74-c818-4409-889f-43fabbdf36ec"
-    },
     "ios": {
-      "runtimeVersion": {
-        "policy": "appVersion"
-      },
       "bundleIdentifier": "com.lockin.timetracker",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false

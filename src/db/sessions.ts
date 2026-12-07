@@ -18,6 +18,7 @@ import {
 import {
   formatDateLabel,
   getTodayDateKey,
+  parseLocalDateTime,
   toIso,
 } from "@/utils/formatters";
 import { getOffsetAppliedForDate } from "@/utils/overtimeUtils";
@@ -42,16 +43,32 @@ async function getBreaksForSessionIds(sessionIds: number[]) {
   );
 }
 
+async function attachBreaksToSessions(sessions: SessionRecord[]): Promise<SessionWithBreaks[]> {
+  if (sessions.length === 0) {
+    return [];
+  }
+  const breaks = await getBreaksForSessionIds(sessions.map((item) => item.id));
+  const breaksBySessionId = new Map<number, BreakRecord[]>();
+  for (const item of breaks) {
+    const bucket = breaksBySessionId.get(item.session_id);
+    if (bucket) {
+      bucket.push(item);
+    } else {
+      breaksBySessionId.set(item.session_id, [item]);
+    }
+  }
+  return sessions.map((session) => ({
+    ...session,
+    breaks: breaksBySessionId.get(session.id) ?? [],
+  }));
+}
+
 export async function getSessions(): Promise<SessionWithBreaks[]> {
   const db = await getDb();
   const sessions = await db.getAllAsync<SessionRecord>(
     "SELECT * FROM sessions ORDER BY date DESC, created_at DESC",
   );
-  const breaks = await getBreaksForSessionIds(sessions.map((item) => item.id));
-  return sessions.map((session) => ({
-    ...session,
-    breaks: breaks.filter((item) => item.session_id === session.id),
-  }));
+  return attachBreaksToSessions(sessions);
 }
 
 export async function getSessionsByMonth(monthKey: string): Promise<SessionWithBreaks[]> {
@@ -60,11 +77,7 @@ export async function getSessionsByMonth(monthKey: string): Promise<SessionWithB
     "SELECT * FROM sessions WHERE date >= ? AND date <= ? ORDER BY date DESC, created_at DESC",
     [`${monthKey}-01`, `${monthKey}-31`],
   );
-  const breaks = await getBreaksForSessionIds(sessions.map((item) => item.id));
-  return sessions.map((session) => ({
-    ...session,
-    breaks: breaks.filter((item) => item.session_id === session.id),
-  }));
+  return attachBreaksToSessions(sessions);
 }
 
 export async function getSessionsByYear(year: number): Promise<SessionWithBreaks[]> {
@@ -73,11 +86,7 @@ export async function getSessionsByYear(year: number): Promise<SessionWithBreaks
     "SELECT * FROM sessions WHERE date >= ? AND date <= ? ORDER BY date ASC, created_at ASC",
     [`${year}-01-01`, `${year}-12-31`],
   );
-  const breaks = await getBreaksForSessionIds(sessions.map((item) => item.id));
-  return sessions.map((session) => ({
-    ...session,
-    breaks: breaks.filter((item) => item.session_id === session.id),
-  }));
+  return attachBreaksToSessions(sessions);
 }
 
 export async function getSessionsForDate(date: string): Promise<SessionWithBreaks[]> {
@@ -86,11 +95,7 @@ export async function getSessionsForDate(date: string): Promise<SessionWithBreak
     "SELECT * FROM sessions WHERE date = ? ORDER BY created_at DESC",
     [date],
   );
-  const breaks = await getBreaksForSessionIds(sessions.map((item) => item.id));
-  return sessions.map((session) => ({
-    ...session,
-    breaks: breaks.filter((item) => item.session_id === session.id),
-  }));
+  return attachBreaksToSessions(sessions);
 }
 
 export async function getSessionById(sessionId: number): Promise<SessionWithBreaks | null> {
@@ -168,60 +173,52 @@ async function ensurePrimarySession(dbSessionDate: string, preferredId?: number)
   });
 }
 
-async function recalculateSessionStats(sessionId: number) {
-  const db = await getDb();
-  const session = await db.getFirstAsync<SessionRecord>("SELECT * FROM sessions WHERE id = ?", [sessionId]);
-  if (!session || !session.punch_in || !session.punch_out) {
-    return;
-  }
-  const breaks = await db.getAllAsync<BreakRecord>(
-    "SELECT * FROM breaks WHERE session_id = ? ORDER BY break_in ASC",
-    [sessionId],
-  );
-  const settings = getSessionSettingsSnapshot(session);
-  const paidLeave = await getPaidLeaveByDate(session.date);
-  const isHalfDay = isHalfDayLeaveType(paidLeave?.leave_type);
-
-  const calculations = calculateSessionMetrics({
-    date: session.date,
-    punchIn: session.punch_in,
-    punchOut: session.punch_out,
-    breaks,
-    settings,
-    isHalfDay,
-  });
-
-  await withTransaction(async (tx) => {
-    await tx.runAsync(
-      `UPDATE sessions
-       SET working_hours_sec = ?, overtime_sec = ?, shortfall_sec = ?, updated_at = ?
-       WHERE id = ?`,
-      [
-        calculations.workingHoursSec,
-        session.is_primary ? calculations.overtimeSec : 0,
-        session.is_primary ? calculations.shortfallSec : 0,
-        toIso(new Date()),
-        sessionId,
-      ],
-    );
-  });
-}
-
 async function syncDateCalculations(date: string) {
   const db = await getDb();
   const sessions = await db.getAllAsync<SessionRecord>("SELECT * FROM sessions WHERE date = ?", [date]);
-  const primary = sessions.find((item) => item.is_primary === 1);
-  for (const session of sessions) {
-    await recalculateSessionStats(session.id);
-    if (primary && session.id !== primary.id) {
-      await withTransaction(async (tx) => {
+  if (sessions.length === 0) {
+    return;
+  }
+
+  const [sessionsWithBreaks, paidLeave] = await Promise.all([
+    attachBreaksToSessions(sessions),
+    getPaidLeaveByDate(date),
+  ]);
+  const primary = sessionsWithBreaks.find((item) => item.is_primary === 1);
+  const isHalfDay = isHalfDayLeaveType(paidLeave?.leave_type);
+  const nowIso = toIso(new Date());
+
+  await withTransaction(async (tx) => {
+    for (const session of sessionsWithBreaks) {
+      if (session.punch_in && session.punch_out) {
+        const calculations = calculateSessionMetrics({
+          date: session.date,
+          punchIn: session.punch_in,
+          punchOut: session.punch_out,
+          breaks: session.breaks,
+          settings: getSessionSettingsSnapshot(session),
+          isHalfDay,
+        });
+        await tx.runAsync(
+          `UPDATE sessions
+           SET working_hours_sec = ?, overtime_sec = ?, shortfall_sec = ?, updated_at = ?
+           WHERE id = ?`,
+          [
+            calculations.workingHoursSec,
+            session.is_primary ? calculations.overtimeSec : 0,
+            session.is_primary ? calculations.shortfallSec : 0,
+            nowIso,
+            session.id,
+          ],
+        );
+      } else if (primary && session.id !== primary.id) {
         await tx.runAsync(
           "UPDATE sessions SET overtime_sec = 0, shortfall_sec = 0, updated_at = ? WHERE id = ?",
-          [toIso(new Date()), session.id],
+          [nowIso, session.id],
         );
-      });
+      }
     }
-  }
+  });
 }
 
 export async function punchIn() {
@@ -273,7 +270,9 @@ export async function punchOut(options?: { auto?: boolean }) {
   const now = new Date();
   const sessionSettings = getSessionSettingsSnapshot(active);
   const workEnd = new Date(`${active.date}T${sessionSettings.workEndTime}:00`);
-  const outAt = options?.auto ? workEnd : now;
+  const outAt = options?.auto
+    ? new Date(Math.max(workEnd.getTime(), parseLocalDateTime(active.punch_in).getTime()))
+    : now;
   const outIso = toIso(outAt);
   const openBreak = active.breaks.find((entry) => !entry.break_out);
 
@@ -586,7 +585,7 @@ export async function recoverActiveSessionIfNeeded() {
   }
 
   const settings = getSessionSettingsSnapshot(active);
-  if (shouldAutoPunchOut(active.date, settings)) {
+  if (shouldAutoPunchOut(active.date, settings, new Date(), active.punch_in)) {
     await punchOut({ auto: true });
     return { autoClosed: true };
   }
@@ -594,15 +593,48 @@ export async function recoverActiveSessionIfNeeded() {
   return { autoClosed: false };
 }
 
+export async function getMonthData(
+  monthKey: string,
+  preloadedSettings?: Settings,
+): Promise<{ summaries: DaySummary[]; sessions: SessionWithBreaks[] }> {
+  const [sessions, offsets, paidLeaveDays, workFromHomeDays, dayNotes, settings] = await Promise.all([
+    getSessionsByMonth(monthKey),
+    listOffsetsByMonth(monthKey),
+    listPaidLeaveDaysByMonth(monthKey),
+    listWorkFromHomeDaysByMonth(monthKey),
+    listDayNotesByMonth(monthKey),
+    preloadedSettings ? Promise.resolve(preloadedSettings) : getSettings(),
+  ]);
+  const summaries = buildDaySummaries(monthKey, {
+    sessions,
+    offsets,
+    paidLeaveDays,
+    workFromHomeDays,
+    dayNotes,
+    settings,
+  });
+  return { summaries, sessions };
+}
+
 export async function getDaySummaries(monthKey: string): Promise<DaySummary[]> {
-  const sessions = await getSessionsByMonth(monthKey);
-  const offsets = await listOffsetsSafe();
-  const paidLeaveDays = await listPaidLeaveDaysByMonth(monthKey);
-  const workFromHomeDays = await listWorkFromHomeDaysByMonth(monthKey);
-  const dayNotes = await listDayNotesByMonth(monthKey);
-  const settings = await getSettings();
+  const { summaries } = await getMonthData(monthKey);
+  return summaries;
+}
+
+function buildDaySummaries(
+  monthKey: string,
+  data: {
+    sessions: SessionWithBreaks[];
+    offsets: OvertimeOffsetRecord[];
+    paidLeaveDays: Array<{ date: string; leave_type?: LeaveType }>;
+    workFromHomeDays: Array<{ date: string }>;
+    dayNotes: Array<{ id: number; date: string; note: string; created_at: string; updated_at: string }>;
+    settings: Settings;
+  },
+): DaySummary[] {
+  const { sessions, offsets, paidLeaveDays, workFromHomeDays, dayNotes, settings } = data;
   const creditedWorkSec = getRequiredWorkSec(settings);
-  const monthSessions = sessions.sort((a, b) => a.date.localeCompare(b.date));
+  const monthSessions = [...sessions].sort((a, b) => a.date.localeCompare(b.date));
   const grouped = new Map<string, SessionWithBreaks[]>();
 
   for (const session of monthSessions) {
@@ -715,17 +747,30 @@ export async function unmarkDateAsWorkFromHome(date: string) {
   });
 }
 
-async function listOffsetsSafe() {
+async function listOffsetsByMonth(monthKey: string) {
   const db = await getDb();
-  return db.getAllAsync<OvertimeOffsetRecord>("SELECT * FROM overtime_offsets");
+  return db.getAllAsync<OvertimeOffsetRecord>(
+    "SELECT * FROM overtime_offsets WHERE target_date >= ? AND target_date <= ?",
+    [`${monthKey}-01`, `${monthKey}-31`],
+  );
 }
 
-export async function getReportSummary(year: number): Promise<ReportSummary> {
-  const sessions = await getSessionsByYear(year);
-  const offsets = await listOffsetsSafe();
-  const paidLeaveDays = await listPaidLeaveDaysByYear(year);
-  const workFromHomeDays = await listWorkFromHomeDaysByYear(year);
-  const settings = await getSettings();
+async function listOffsetsByYear(year: number) {
+  const db = await getDb();
+  return db.getAllAsync<OvertimeOffsetRecord>(
+    "SELECT * FROM overtime_offsets WHERE (target_date >= ? AND target_date <= ?) OR source_year = ?",
+    [`${year}-01-01`, `${year}-12-31`, year],
+  );
+}
+
+export async function getReportSummary(year: number, preloadedSettings?: Settings): Promise<ReportSummary> {
+  const [sessions, offsets, paidLeaveDays, workFromHomeDays, settings] = await Promise.all([
+    getSessionsByYear(year),
+    listOffsetsByYear(year),
+    listPaidLeaveDaysByYear(year),
+    listWorkFromHomeDaysByYear(year),
+    preloadedSettings ? Promise.resolve(preloadedSettings) : getSettings(),
+  ]);
   const creditedWorkSec = getRequiredWorkSec(settings);
   const primarySessions = sessions.filter(
     (item) => item.is_primary === 1 && Number(item.date.slice(0, 4)) === year,

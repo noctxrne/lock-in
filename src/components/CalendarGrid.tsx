@@ -191,7 +191,7 @@ export function CalendarGrid({
 }) {
   const { state } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
-  const month = buildMonthDays(monthKey);
+  const month = useMemo(() => buildMonthDays(monthKey), [monthKey]);
   const summaryByDate = useMemo(
     () => new Map(summaries.map((item) => [item.date, item])),
     [summaries],

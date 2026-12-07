@@ -3,14 +3,17 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-nati
 import { Screen } from "@/components/Screen";
 import { PunchButton } from "@/components/PunchButton";
 import { useAppContext } from "@/context/AppContext";
+import { useAppActive } from "@/hooks/useAppActive";
 import { useSessionStats } from "@/hooks/useSessionStats";
 import { useThemeTokens } from "@/theme";
+import { isHalfDayLeaveType } from "@/utils/leaveUtils";
 import { formatClock, formatDuration, formatFullDate, formatTime, parseLocalDateTime } from "@/utils/formatters";
 
 export function PunchScreen() {
   const { state, actions } = useAppContext();
+  const isAppActive = useAppActive();
   const tokens = useThemeTokens(state.settings.darkMode);
-  const [now, setNow] = useState(new Date());
+  const [now, setNow] = useState(() => new Date());
   const {
     active,
     breakCount,
@@ -21,15 +24,37 @@ export function PunchScreen() {
     requiredPunchOutIso,
   } = useSessionStats(now);
   const [showRequiredPunchOut, setShowRequiredPunchOut] = useState(false);
-  const isHalfDay = state.activeLeaveType === "half_day" || state.activeLeaveType === "half_day_morning" || state.activeLeaveType === "half_day_afternoon";
+  const isHalfDay = isHalfDayLeaveType(state.activeLeaveType);
   const breakAllowanceSec = isHalfDay
     ? (state.settings.breakAllowanceMinutes * 60) / 2
     : state.settings.breakAllowanceMinutes * 60;
 
   useEffect(() => {
-    const interval = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(interval);
-  }, []);
+    if (!isAppActive) {
+      return;
+    }
+    const current = new Date();
+    setNow(current);
+
+    if (active) {
+      const interval = setInterval(() => setNow(new Date()), 1000);
+      return () => clearInterval(interval);
+    }
+
+    let minuteInterval: ReturnType<typeof setInterval> | null = null;
+    const msToNextMinute = 60000 - (current.getSeconds() * 1000 + current.getMilliseconds());
+    const alignmentTimeout = setTimeout(() => {
+      setNow(new Date());
+      minuteInterval = setInterval(() => setNow(new Date()), 60000);
+    }, Math.max(50, msToNextMinute));
+
+    return () => {
+      clearTimeout(alignmentTimeout);
+      if (minuteInterval) {
+        clearInterval(minuteInterval);
+      }
+    };
+  }, [active, isAppActive]);
 
   const elapsedSec = active?.punch_in
     ? Math.floor((now.getTime() - parseLocalDateTime(active.punch_in).getTime()) / 1000)
