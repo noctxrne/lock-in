@@ -5,8 +5,8 @@ import { getDb, withTransaction } from "./client";
 export async function listDayNotesByMonth(monthKey: string) {
   const db = await getDb();
   return db.getAllAsync<DayNoteRecord>(
-    "SELECT * FROM day_notes WHERE date LIKE ? ORDER BY date DESC",
-    [`${monthKey}%`],
+    "SELECT * FROM day_notes WHERE date >= ? AND date <= ? ORDER BY date DESC",
+    [`${monthKey}-01`, `${monthKey}-31`],
   );
 }
 
