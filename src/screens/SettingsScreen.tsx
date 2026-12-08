@@ -161,6 +161,7 @@ export function SettingsScreen() {
   };
 
   const importFromJsonFile = async (mode: "merge" | "replace") => {
+    let cachedPickUri: string | null = null;
     try {
       const picked = await DocumentPicker.getDocumentAsync({
         type: "application/json",
@@ -172,13 +173,18 @@ export function SettingsScreen() {
         return;
       }
 
-      const raw = await FileSystem.readAsStringAsync(picked.assets[0].uri);
+      cachedPickUri = picked.assets[0].uri;
+      const raw = await FileSystem.readAsStringAsync(cachedPickUri);
       await importAppData(raw, mode);
       await refreshAll();
       pushToast("success", mode === "replace" ? "JSON backup restored." : "JSON backup merged.");
       setDataTransferVisible(false);
     } catch (error) {
       pushToast("error", error instanceof Error ? error.message : "Could not import JSON file.");
+    } finally {
+      if (cachedPickUri) {
+        await FileSystem.deleteAsync(cachedPickUri, { idempotent: true }).catch(() => undefined);
+      }
     }
   };
 

@@ -187,7 +187,7 @@ export async function exportAppData(): Promise<string> {
     })),
   };
 
-  return JSON.stringify(payload, null, 2);
+  return JSON.stringify(payload);
 }
 
 function monthNameToNumber(name: string) {
@@ -548,4 +548,9 @@ export async function importAppData(raw: string, mode: "merge" | "replace" = "me
       }
     }
   });
+
+  if (mode === "replace") {
+    const db = await getDb();
+    await db.execAsync("VACUUM;");
+  }
 }
