@@ -180,13 +180,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const loadReport = useCallback(async (year: number, preloadedSettings?: Settings) => {
+  const loadReport = useCallback(async (year: number, preloadedSettings?: Settings, includeYears = true) => {
     const [summary, years] = await Promise.all([
       getReportSummary(year, preloadedSettings),
-      getYearsWithSessions(),
+      includeYears ? getYearsWithSessions() : Promise.resolve(null),
     ]);
     dispatch({ type: "SET_REPORT_SUMMARY", payload: summary });
-    dispatch({ type: "SET_REPORT_YEARS", payload: years });
+    if (years) {
+      dispatch({ type: "SET_REPORT_YEARS", payload: years });
+    }
   }, []);
 
   const refreshAll = useCallback(async () => {
@@ -426,7 +428,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const reportYear = Number(monthKey.slice(0, 4));
       if (reportYear !== prevYear) {
         dispatch({ type: "SET_REPORT_YEAR", payload: reportYear });
-        await Promise.all([loadMonth(monthKey), loadReport(reportYear)]);
+        await Promise.all([loadMonth(monthKey), loadReport(reportYear, undefined, false)]);
       } else {
         await loadMonth(monthKey);
       }
@@ -437,7 +439,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setSelectedReportYear = useCallback(
     async (year: number) => {
       dispatch({ type: "SET_REPORT_YEAR", payload: year });
-      await loadReport(year);
+      await loadReport(year, undefined, false);
     },
     [loadReport],
   );

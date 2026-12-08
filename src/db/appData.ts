@@ -1,5 +1,5 @@
 import { getDb, withTransaction } from "@/db/client";
-import { getSettings } from "@/db/settings";
+import { getSettings, invalidateSettingsCache } from "@/db/settings";
 import { AuditLogRecord, BreakRecord, LeaveType, OvertimeOffsetRecord, SessionRecord, Settings } from "@/types";
 import { formatMonthYearLabel, toIso } from "@/utils/formatters";
 import { isHalfDayLeaveType, isValidLeaveType } from "@/utils/leaveUtils";
@@ -548,4 +548,5 @@ export async function importAppData(raw: string, mode: "merge" | "replace" = "me
       }
     }
   });
+  invalidateSettingsCache();
 }
