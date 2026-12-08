@@ -16,9 +16,9 @@ export const SessionCard = memo(function SessionCard({
   onSetPrimary,
 }: {
   session: SessionWithBreaks;
-  onEdit: () => void;
-  onDelete: () => void;
-  onSetPrimary?: () => void;
+  onEdit: (sessionId: number) => void;
+  onDelete: (sessionId: number) => void;
+  onSetPrimary?: (date: string, sessionId: number) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const { state } = useAppContext();
@@ -93,17 +93,17 @@ export const SessionCard = memo(function SessionCard({
             </Text>
           </View>
           <View style={styles.actions}>
-            {onSetPrimary ? (
+            {onSetPrimary && !session.is_primary ? (
               <PunchButton
                 label="Set as Primary"
                 icon="target"
                 variant="secondary"
                 size="compact"
-                onPress={onSetPrimary}
+                onPress={() => onSetPrimary(session.date, session.id)}
               />
             ) : null}
-            <PunchButton label="Edit" icon="edit-2" variant="secondary" size="compact" onPress={onEdit} />
-            <PunchButton label="Delete" icon="trash-2" variant="danger" size="compact" onPress={onDelete} />
+            <PunchButton label="Edit" icon="edit-2" variant="secondary" size="compact" onPress={() => onEdit(session.id)} />
+            <PunchButton label="Delete" icon="trash-2" variant="danger" size="compact" onPress={() => onDelete(session.id)} />
           </View>
         </View>
       ) : null}

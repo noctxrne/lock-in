@@ -103,10 +103,6 @@ export function HistoryScreen() {
         onPanResponderMove: (_event, gestureState) => {
           const nextValue = Math.max(-bodyWidth, Math.min(0, pagerStartOffset.current + gestureState.dx));
           pagerTranslate.setValue(nextValue);
-          const nextView = nextValue > -bodyWidth / 2 ? "Calendar" : "Report";
-          if (nextView !== view) {
-            setView(nextView);
-          }
         },
         onPanResponderRelease: (_event, gestureState) => {
           if (!bodyWidth) {
@@ -157,7 +153,7 @@ export function HistoryScreen() {
           }).start();
         },
       }),
-    [animateToView, bodyWidth, calendarOverlayVisible, createDate, editingSession, monthJumpVisible, pagerTranslate, pendingManualSession, view],
+    [animateToView, bodyWidth, calendarOverlayVisible, createDate, editingSession, monthJumpVisible, pagerTranslate, pendingManualSession],
   );
   const navigatorLabel = view === "Calendar"
     ? selectedDate
@@ -168,12 +164,15 @@ export function HistoryScreen() {
     ? "Tap to jump to a date"
     : "Tap to jump to a month";
 
-  const handleDeleteSession = (sessionId: number) => {
-    Alert.alert("Delete session", "This will remove the session and its breaks.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: () => void actions.handleDeleteSession(sessionId) },
-    ]);
-  };
+  const handleDeleteSession = useCallback(
+    (sessionId: number) => {
+      Alert.alert("Delete session", "This will remove the session and its breaks.", [
+        { text: "Cancel", style: "cancel" },
+        { text: "Delete", style: "destructive", onPress: () => void actions.handleDeleteSession(sessionId) },
+      ]);
+    },
+    [actions],
+  );
 
   const handleCreateSessionSave = async (payload: {
     punchIn: string;

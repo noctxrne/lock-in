@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Easing, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { CenteredModal } from "@/components/CenteredModal";
 import { PunchButton } from "@/components/PunchButton";
@@ -24,21 +24,35 @@ export function MonthlyListSubView({
   const [leaveModalVisible, setLeaveModalVisible] = useState(false);
   const [casualDraft, setCasualDraft] = useState(String(state.settings.annualCasualLeaveCount));
   const [sickDraft, setSickDraft] = useState(String(state.settings.annualSickLeaveCount));
-  const visibleDays = state.daySummaries.filter(
-    (item) => item.sessions.length > 0 || (item.isPaidLeave && !isHalfDayLeaveType(item.paidLeaveType)) || item.isWorkFromHome,
+  const visibleDays = useMemo(
+    () =>
+      state.daySummaries.filter(
+        (item) => item.sessions.length > 0 || (item.isPaidLeave && !isHalfDayLeaveType(item.paidLeaveType)) || item.isWorkFromHome,
+      ),
+    [state.daySummaries],
   );
-  const daysNeedingPrimary = visibleDays.filter((item) => item.sessions.length > 0 && !item.primarySession);
-  const totals = state.daySummaries.reduce(
-    (accumulator, item) => ({
-      workedSec: accumulator.workedSec + item.totalWorkingHoursSec,
-      presentDays: accumulator.presentDays + (item.sessions.length > 0 || item.isWorkFromHome ? 1 : 0),
-      creditSec: accumulator.creditSec + item.overtimeSec,
-      shortageSec: accumulator.shortageSec + item.shortfallSec,
-    }),
-    { workedSec: 0, presentDays: 0, creditSec: 0, shortageSec: 0 },
+  const daysNeedingPrimary = useMemo(
+    () => visibleDays.filter((item) => item.sessions.length > 0 && !item.primarySession),
+    [visibleDays],
   );
-  const selectedMonthSummary = (state.reportSummary?.months ?? []).find((item) => item.monthKey === state.monthKey);
-  const reportMonths = state.reportSummary?.months ?? [];
+  const totals = useMemo(
+    () =>
+      state.daySummaries.reduce(
+        (accumulator, item) => ({
+          workedSec: accumulator.workedSec + item.totalWorkingHoursSec,
+          presentDays: accumulator.presentDays + (item.sessions.length > 0 || item.isWorkFromHome ? 1 : 0),
+          creditSec: accumulator.creditSec + item.overtimeSec,
+          shortageSec: accumulator.shortageSec + item.shortfallSec,
+        }),
+        { workedSec: 0, presentDays: 0, creditSec: 0, shortageSec: 0 },
+      ),
+    [state.daySummaries],
+  );
+  const reportMonths = useMemo(() => state.reportSummary?.months ?? [], [state.reportSummary?.months]);
+  const selectedMonthSummary = useMemo(
+    () => reportMonths.find((item) => item.monthKey === state.monthKey),
+    [reportMonths, state.monthKey],
+  );
   const netSec = selectedMonthSummary?.netBalanceSec ?? totals.creditSec - totals.shortageSec;
   const currentMonthKey = getMonthKey();
   const isFutureMonth = state.monthKey > currentMonthKey;
@@ -49,25 +63,37 @@ export function MonthlyListSubView({
   const totalWorkedValue = isFutureMonth ? EMPTY_VALUE : formatCompactDuration(totals.workedSec);
   const daysPresentValue = isFutureMonth ? EMPTY_VALUE : String(totals.presentDays);
   const monthNetValue = isFutureMonth ? EMPTY_VALUE : formatSignedDuration(netSec);
-  const monthCasualTaken = state.daySummaries.reduce(
-    (sum, item) => sum + (
-      item.isPaidLeave && (!isHalfDayLeaveType(item.paidLeaveType) || Boolean(item.primarySession))
-        ? getCasualLeaveUsage(item.paidLeaveType as LeaveType)
-        : 0
-    ),
-    0,
-  );
-  const monthSickTaken = state.daySummaries.reduce(
-    (sum, item) => sum + (item.isPaidLeave ? getSickLeaveUsage(item.paidLeaveType as LeaveType) : 0),
-    0,
+  const { monthCasualTaken, monthSickTaken } = useMemo(
+    () =>
+      state.daySummaries.reduce(
+        (acc, item) => {
+          if (item.isPaidLeave) {
+            if (!isHalfDayLeaveType(item.paidLeaveType) || Boolean(item.primarySession)) {
+              acc.monthCasualTaken += getCasualLeaveUsage(item.paidLeaveType as LeaveType);
+            }
+            acc.monthSickTaken += getSickLeaveUsage(item.paidLeaveType as LeaveType);
+          }
+          return acc;
+        },
+        { monthCasualTaken: 0, monthSickTaken: 0 },
+      ),
+    [state.daySummaries],
   );
   const selectedMonthIndex = Math.max(0, Number(state.monthKey.slice(5, 7)) - 1);
-  const yearToSelectedCasualUsed = reportMonths
-    .filter((item) => Number(item.monthKey.slice(5, 7)) - 1 <= selectedMonthIndex)
-    .reduce((sum, item) => sum + item.casualLeaveUsed, 0);
-  const yearToSelectedSickUsed = reportMonths
-    .filter((item) => Number(item.monthKey.slice(5, 7)) - 1 <= selectedMonthIndex)
-    .reduce((sum, item) => sum + item.sickLeaveUsed, 0);
+  const { yearToSelectedCasualUsed, yearToSelectedSickUsed } = useMemo(
+    () =>
+      reportMonths.reduce(
+        (acc, item) => {
+          if (Number(item.monthKey.slice(5, 7)) - 1 <= selectedMonthIndex) {
+            acc.yearToSelectedCasualUsed += item.casualLeaveUsed;
+            acc.yearToSelectedSickUsed += item.sickLeaveUsed;
+          }
+          return acc;
+        },
+        { yearToSelectedCasualUsed: 0, yearToSelectedSickUsed: 0 },
+      ),
+    [reportMonths, selectedMonthIndex],
+  );
   const effectiveCasualUsed = state.settings.casualLeaveCarryOver ? yearToSelectedCasualUsed : monthCasualTaken;
   const effectiveSickUsed = state.settings.sickLeaveCarryOver ? yearToSelectedSickUsed : monthSickTaken;
   const casualRemainingRaw = state.settings.annualCasualLeaveCount - effectiveCasualUsed;
@@ -83,9 +109,16 @@ export function MonthlyListSubView({
       toValue: 1,
       duration: 190,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
+      useNativeDriver: true,
     }).start();
   }, [monthAnim, state.monthKey]);
+
+  const handleSetPrimary = useCallback(
+    (date: string, sessionId: number) => {
+      void actions.handleSetPrimarySession(date, sessionId);
+    },
+    [actions],
+  );
 
   useEffect(() => {
     setCasualDraft(String(state.settings.annualCasualLeaveCount));
@@ -261,9 +294,9 @@ export function MonthlyListSubView({
                   <SessionCard
                     key={session.id}
                     session={session}
-                    onEdit={() => onEditSession(session.id)}
-                    onDelete={() => onDeleteSession(session.id)}
-                    onSetPrimary={session.is_primary ? undefined : () => void actions.handleSetPrimarySession(day.date, session.id)}
+                    onEdit={onEditSession}
+                    onDelete={onDeleteSession}
+                    onSetPrimary={handleSetPrimary}
                   />
                 ))}
               </View>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { CalendarGrid } from "@/components/CalendarGrid";
 import { PunchButton } from "@/components/PunchButton";
@@ -36,6 +36,12 @@ export function CalendarSubView({
     () => state.daySummaries.find((item) => item.date === selectedDate),
     [selectedDate, state.daySummaries],
   );
+  const handleSetPrimary = useCallback(
+    (date: string, sessionId: number) => {
+      void actions.handleSetPrimarySession(date, sessionId);
+    },
+    [actions],
+  );
   const selectedNote = selectedSummary?.note?.note ?? "";
   const openNoteModal = () => {
     if (!selectedDate) {
@@ -63,7 +69,7 @@ export function CalendarSubView({
           monthKey={state.monthKey}
           summaries={state.daySummaries}
           selectedDate={selectedDate}
-          onSelect={(date) => onSelectDate(date)}
+          onSelect={onSelectDate}
         />
       </View>
       <View style={styles.lowerContent}>
@@ -145,9 +151,9 @@ export function CalendarSubView({
               <SessionCard
                 key={session.id}
                 session={session}
-                onEdit={() => onEditSession(session.id)}
-                onDelete={() => onDeleteSession(session.id)}
-                onSetPrimary={session.is_primary ? undefined : () => void actions.handleSetPrimarySession(selectedSummary.date, session.id)}
+                onEdit={onEditSession}
+                onDelete={onDeleteSession}
+                onSetPrimary={handleSetPrimary}
               />
             ))}
           </View>
