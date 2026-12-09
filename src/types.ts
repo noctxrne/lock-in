@@ -11,7 +11,16 @@ export type Settings = {
   sickLeaveCarryOver: boolean;
 };
 
-export type LeaveType = "casual" | "sick" | "half_day" | "half_day_morning" | "half_day_afternoon" | "paid" | "lop";
+export type LeaveType =
+  | "casual"
+  | "sick"
+  | "half_day"
+  | "half_day_morning"
+  | "half_day_afternoon"
+  | "half_day_sick_morning"
+  | "half_day_sick_afternoon"
+  | "paid"
+  | "lop";
 
 export type SessionRecord = {
   id: number;

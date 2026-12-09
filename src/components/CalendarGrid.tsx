@@ -5,6 +5,7 @@ import { useAppContext } from "@/context/AppContext";
 import { useThemeTokens } from "@/theme";
 import { getLeaveTypeColor, getLeaveTypeShortLabel, getLeaveTypeTint, isHalfDayLeaveType } from "@/utils/leaveUtils";
 
+const HALF_DAY_OUTLINE_COLOR = "#39FF14";
 const sessionNonPrimaryIcon = require("../../assets/calendar-icons/session-nonprimary.png");
 const noteMarkerIcon = require("../../assets/calendar-icons/bookmark.png");
 
@@ -37,9 +38,9 @@ const CalendarDayCell = memo(function CalendarDayCell({
 
   const hasAnySession = (summary?.sessions.length ?? 0) > 0;
   const hasActiveSession = summary?.sessions.some((item) => !item.punch_out) ?? false;
-  const isUnloggedHalfDay = Boolean(
-    summary?.isPaidLeave && isHalfDayLeaveType(summary.paidLeaveType) && !hasAnySession,
-  );
+  const isHalfDay = Boolean(summary?.isPaidLeave && isHalfDayLeaveType(summary.paidLeaveType));
+  const isUnloggedHalfDay = Boolean(isHalfDay && !hasAnySession);
+  const isLoggedHalfDay = Boolean(isHalfDay && hasAnySession);
   const isOnTarget = hasAnySession
     && !summary?.primarySession
     ? false
@@ -127,9 +128,17 @@ const CalendarDayCell = memo(function CalendarDayCell({
                 ? "rgba(255,255,255,0.55)"
                 : isUnloggedHalfDay
                   ? tokens.colors.warning
-                  : "transparent",
-            borderWidth: selected ? 2 : hasActiveSession ? 1.5 : 1.5,
-            borderStyle: (hasActiveSession || isUnloggedHalfDay) && !selected ? "dashed" : "solid",
+                  : isLoggedHalfDay
+                    ? HALF_DAY_OUTLINE_COLOR
+                    : "transparent",
+            borderWidth: selected ? 2 : 1.5,
+            borderStyle: selected
+              ? "solid"
+              : hasActiveSession || isUnloggedHalfDay
+                ? "dashed"
+                : isLoggedHalfDay
+                  ? "dotted"
+                  : "solid",
           },
         ]}
         onPress={() => onSelect(date)}

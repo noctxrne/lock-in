@@ -14,7 +14,7 @@ import { CreateSessionModal } from "@/modals/CreateSessionModal";
 import { SessionEditModal } from "@/modals/SessionEditModal";
 import { useThemeTokens } from "@/theme";
 import { formatDateLabel, formatMonthYearLabel, getMonthKey, getTodayDateKey, parseLocalDateTime, shiftMonthKey } from "@/utils/formatters";
-import { getLeaveTypeLabel, isHalfDayLeaveType } from "@/utils/leaveUtils";
+import { getLeaveTypeLabel, isHalfDayLeaveType, isHalfDayMorningLeaveType, isSickHalfDayLeaveType } from "@/utils/leaveUtils";
 import { calculateSessionMetrics } from "@/utils/timeCalculations";
 import { LeaveType } from "@/types";
 
@@ -32,6 +32,9 @@ export function HistoryScreen() {
   const [createDate, setCreateDate] = useState<string | null>(null);
   const [editingSessionId, setEditingSessionId] = useState<number | null>(null);
   const [dayTypeModalDate, setDayTypeModalDate] = useState<string | null>(null);
+  const [halfDayModalDate, setHalfDayModalDate] = useState<string | null>(null);
+  const [halfDayPeriod, setHalfDayPeriod] = useState<"morning" | "afternoon">("morning");
+  const [halfDayLeaveCategory, setHalfDayLeaveCategory] = useState<"casual" | "sick">("casual");
   const [pendingManualSession, setPendingManualSession] = useState<{
     date: string;
     punchIn: string;
@@ -396,6 +399,18 @@ export function HistoryScreen() {
     setDayTypeModalDate(date);
   };
 
+  const openHalfDayModal = (date: string) => {
+    const existingLeaveType = getDaySummary(date)?.paidLeaveType;
+    setHalfDayPeriod(
+      existingLeaveType && isHalfDayLeaveType(existingLeaveType) && !isHalfDayMorningLeaveType(existingLeaveType)
+        ? "afternoon"
+        : "morning",
+    );
+    setHalfDayLeaveCategory(isSickHalfDayLeaveType(existingLeaveType) ? "sick" : "casual");
+    setDayTypeModalDate(null);
+    setHalfDayModalDate(date);
+  };
+
   const applyDayType = (date: string, leaveType: LeaveType | "wfh" | "clear") => {
     const daySummary = getDaySummary(date);
     if (leaveType === "clear") {
@@ -604,19 +619,11 @@ export function HistoryScreen() {
             setDayTypeModalDate(null);
             applyDayType(dayTypeModalDate, "sick");
           }} />
-          <PunchButton size="compact" label="Half Day (Morning Off)" variant="secondary" onPress={() => {
+          <PunchButton size="compact" label="Half Day" variant="secondary" onPress={() => {
             if (!dayTypeModalDate) {
               return;
             }
-            setDayTypeModalDate(null);
-            applyDayType(dayTypeModalDate, "half_day_morning");
-          }} />
-          <PunchButton size="compact" label="Half Day (Afternoon Off)" variant="secondary" onPress={() => {
-            if (!dayTypeModalDate) {
-              return;
-            }
-            setDayTypeModalDate(null);
-            applyDayType(dayTypeModalDate, "half_day_afternoon");
+            openHalfDayModal(dayTypeModalDate);
           }} />
           <PunchButton size="compact" label="Normal Paid Leave" variant="secondary" onPress={() => {
             if (!dayTypeModalDate) {
@@ -650,6 +657,75 @@ export function HistoryScreen() {
               applyDayType(dayTypeModalDate, "clear");
             }} />
           ) : null}
+        </View>
+      </CenteredModal>
+      <CenteredModal visible={Boolean(halfDayModalDate)} onClose={() => setHalfDayModalDate(null)}>
+        <Text style={[styles.dayTypeModalTitle, { color: tokens.colors.text.primary }]}>Half Day</Text>
+        <Text style={[styles.dayTypeModalSubtitle, { color: tokens.colors.text.secondary }]}>
+          Select off period and whether to deduct from Casual or Sick leave.
+        </Text>
+        <View style={styles.halfDaySection}>
+          <Text style={[styles.halfDaySectionLabel, { color: tokens.colors.text.secondary }]}>Time Off</Text>
+          <View style={styles.halfDayRow}>
+            <PunchButton
+              size="compact"
+              label="Morning Off"
+              variant={halfDayPeriod === "morning" ? "primary" : "secondary"}
+              onPress={() => setHalfDayPeriod("morning")}
+            />
+            <PunchButton
+              size="compact"
+              label="Afternoon Off"
+              variant={halfDayPeriod === "afternoon" ? "primary" : "secondary"}
+              onPress={() => setHalfDayPeriod("afternoon")}
+            />
+          </View>
+        </View>
+        <View style={styles.halfDaySection}>
+          <Text style={[styles.halfDaySectionLabel, { color: tokens.colors.text.secondary }]}>Leave Type</Text>
+          <View style={styles.halfDayRow}>
+            <PunchButton
+              size="compact"
+              label="Casual Leave"
+              variant={halfDayLeaveCategory === "casual" ? "primary" : "secondary"}
+              onPress={() => setHalfDayLeaveCategory("casual")}
+            />
+            <PunchButton
+              size="compact"
+              label="Sick Leave"
+              variant={halfDayLeaveCategory === "sick" ? "primary" : "secondary"}
+              onPress={() => setHalfDayLeaveCategory("sick")}
+            />
+          </View>
+        </View>
+        <View style={styles.halfDayRow}>
+          <PunchButton
+            size="compact"
+            label="Cancel"
+            variant="secondary"
+            onPress={() => setHalfDayModalDate(null)}
+          />
+          <PunchButton
+            size="compact"
+            label="Confirm"
+            variant="primary"
+            onPress={() => {
+              if (!halfDayModalDate) {
+                return;
+              }
+              const targetDate = halfDayModalDate;
+              const resolvedLeaveType: LeaveType =
+                halfDayLeaveCategory === "sick"
+                  ? halfDayPeriod === "morning"
+                    ? "half_day_sick_morning"
+                    : "half_day_sick_afternoon"
+                  : halfDayPeriod === "morning"
+                    ? "half_day_morning"
+                    : "half_day_afternoon";
+              setHalfDayModalDate(null);
+              applyDayType(targetDate, resolvedLeaveType);
+            }}
+          />
         </View>
       </CenteredModal>
     </SafeAreaView>
@@ -702,6 +778,17 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   dayTypeModalActions: {
+    gap: 8,
+  },
+  halfDaySection: {
+    gap: 6,
+  },
+  halfDaySectionLabel: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  halfDayRow: {
+    flexDirection: "row",
     gap: 8,
   },
 });

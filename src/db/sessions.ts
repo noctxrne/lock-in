@@ -950,8 +950,8 @@ export async function getReportSummary(year: number, preloadedSettings?: Setting
     }
     if (!isHalfDay || hasSession) {
       bucket.casualLeaveUsed += getCasualLeaveUsage(leaveType);
+      bucket.sickLeaveUsed += getSickLeaveUsage(leaveType);
     }
-    bucket.sickLeaveUsed += getSickLeaveUsage(leaveType);
     if (leaveType === "lop") {
       bucket.lopDays += 1;
     }
@@ -991,7 +991,9 @@ export async function getReportSummary(year: number, preloadedSettings?: Setting
     casualLeaveUsed: paidLeaveInYear
       .filter((item) => !isHalfDayLeaveType(item.leave_type) || primaryByDate.has(item.date))
       .reduce((sum, item) => sum + getCasualLeaveUsage(item.leave_type as LeaveType), 0),
-    sickLeaveUsed: paidLeaveInYear.reduce((sum, item) => sum + getSickLeaveUsage(item.leave_type as LeaveType), 0),
+    sickLeaveUsed: paidLeaveInYear
+      .filter((item) => !isHalfDayLeaveType(item.leave_type) || primaryByDate.has(item.date))
+      .reduce((sum, item) => sum + getSickLeaveUsage(item.leave_type as LeaveType), 0),
     months,
     shortfallDays,
   };
