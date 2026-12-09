@@ -26,7 +26,7 @@ import {
 } from "@/db/sessions";
 import { AuditLogRecord, DaySummary, LeaveType, ReportSummary, SessionWithBreaks, Settings, ToastMessage } from "@/types";
 import { getMonthKey, getTodayDateKey, parseLocalDateTime, toDateTimeOnDate } from "@/utils/formatters";
-import { isHalfDayLeaveType } from "@/utils/leaveUtils";
+import { isHalfDayLeaveType, isHalfDayMorningLeaveType } from "@/utils/leaveUtils";
 import {
   cancelAllLockInNotifications,
   requestNotificationPermissions,
@@ -294,7 +294,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       getPaidLeaveByDate(active.date),
     ]);
     const leaveType = dateLeave?.leave_type;
-    const isHalfDayMorning = leaveType === "half_day_morning";
+    const isHalfDayMorning = isHalfDayMorningLeaveType(leaveType);
     const isHalfDay = isHalfDayLeaveType(leaveType);
     const isOnBreak = active.breaks.some((item) => !item.break_out);
     const breakUsedSec = getBreakAllowanceUsedSec({

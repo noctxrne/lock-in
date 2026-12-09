@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAppContext } from "@/context/AppContext";
 import { useAppActive } from "@/hooks/useAppActive";
-import { isHalfDayLeaveType } from "@/utils/leaveUtils";
+import { isHalfDayLeaveType, isHalfDayMorningLeaveType } from "@/utils/leaveUtils";
 import {
   calculateBreakDurationSec,
   calculateLateArrivalSec,
@@ -34,7 +34,7 @@ export function useSessionStats(currentDate?: Date) {
     const active = state.activeSession;
     const breakDurationSec = active ? calculateBreakDurationSec(active.breaks, nowIso) : 0;
     const isHalfDay = isHalfDayLeaveType(state.activeLeaveType);
-    const isHalfDayMorning = state.activeLeaveType === "half_day_morning";
+    const isHalfDayMorning = isHalfDayMorningLeaveType(state.activeLeaveType);
     const lateArrivalSec = active ? calculateLateArrivalSec(active.date, active.punch_in, state.settings, isHalfDayMorning) : 0;
     const breakAllowanceUsedSec = active
       ? getBreakAllowanceUsedSec({

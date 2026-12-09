@@ -205,15 +205,15 @@ export function CalendarSubView({
               </View>
             </View>
             <View style={styles.legendItem}>
-              <View style={[styles.legendBar, { backgroundColor: getLeaveTypeColor("half_day") }]} />
+              <View style={[styles.legendHalfDayBox, { borderColor: "#39FF14" }]} />
               <View>
                 <Text style={[styles.legendItemTitle, { color: tokens.colors.text.primary }]}>Half Day</Text>
-                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.text.secondary }]}>half required hours</Text>
+                <Text style={[styles.legendItemSubtitle, { color: tokens.colors.text.secondary }]}>0.5 CL/SL + dotted ring</Text>
               </View>
             </View>
             <View style={styles.legendItem}>
               <View style={[styles.legendPendingBox, { borderColor: tokens.colors.warning }]}>
-                <Text style={[styles.legendPendingChip, { color: getLeaveTypeColor("half_day") }]}>HD!</Text>
+                <Text style={[styles.legendPendingChip, { color: tokens.colors.warning }]}>HD!</Text>
               </View>
               <View>
                 <Text style={[styles.legendItemTitle, { color: tokens.colors.text.primary }]}>Half Day (No Log)</Text>
@@ -420,6 +420,14 @@ const styles = StyleSheet.create({
     borderStyle: "dashed",
     alignItems: "center",
     justifyContent: "center",
+  },
+
+  legendHalfDayBox: {
+    width: 24,
+    height: 16,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderStyle: "dotted",
   },
 
   legendPendingChip: {

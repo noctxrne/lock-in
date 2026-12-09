@@ -7,11 +7,15 @@ export function getLeaveTypeLabel(leaveType: LeaveType) {
     case "sick":
       return "Sick Leave";
     case "half_day":
-      return "Half Day";
+      return "Half Day (Casual)";
     case "half_day_morning":
-      return "Half Day (Morning Off)";
+      return "Half Day Casual (Morning Off)";
     case "half_day_afternoon":
-      return "Half Day (Afternoon Off)";
+      return "Half Day Casual (Afternoon Off)";
+    case "half_day_sick_morning":
+      return "Half Day Sick (Morning Off)";
+    case "half_day_sick_afternoon":
+      return "Half Day Sick (Afternoon Off)";
     case "paid":
       return "Normal Paid Leave";
     case "lop":
@@ -30,6 +34,8 @@ export function getLeaveTypeShortLabel(leaveType: LeaveType) {
     case "half_day":
     case "half_day_morning":
     case "half_day_afternoon":
+    case "half_day_sick_morning":
+    case "half_day_sick_afternoon":
       return "HD";
     case "paid":
       return "PL";
@@ -43,13 +49,14 @@ export function getLeaveTypeShortLabel(leaveType: LeaveType) {
 export function getLeaveTypeColor(leaveType: LeaveType) {
   switch (leaveType) {
     case "casual":
-      return "#5B21B6";
-    case "sick":
-      return "#A78BFA";
     case "half_day":
     case "half_day_morning":
     case "half_day_afternoon":
-      return "#8B5CF6";
+      return "#5B21B6";
+    case "sick":
+    case "half_day_sick_morning":
+    case "half_day_sick_afternoon":
+      return "#A78BFA";
     case "paid":
       return "#C084FC";
     case "lop":
@@ -62,13 +69,14 @@ export function getLeaveTypeColor(leaveType: LeaveType) {
 export function getLeaveTypeTint(leaveType: LeaveType, darkMode: boolean) {
   switch (leaveType) {
     case "casual":
-      return darkMode ? "rgba(91, 33, 182, 0.22)" : "rgba(91, 33, 182, 0.12)";
-    case "sick":
-      return darkMode ? "rgba(167, 139, 250, 0.20)" : "rgba(167, 139, 250, 0.14)";
     case "half_day":
     case "half_day_morning":
     case "half_day_afternoon":
-      return darkMode ? "rgba(139, 92, 246, 0.20)" : "rgba(139, 92, 246, 0.12)";
+      return darkMode ? "rgba(91, 33, 182, 0.22)" : "rgba(91, 33, 182, 0.12)";
+    case "sick":
+    case "half_day_sick_morning":
+    case "half_day_sick_afternoon":
+      return darkMode ? "rgba(167, 139, 250, 0.20)" : "rgba(167, 139, 250, 0.14)";
     case "paid":
       return darkMode ? "rgba(192, 132, 252, 0.20)" : "rgba(192, 132, 252, 0.12)";
     case "lop":
@@ -84,6 +92,8 @@ const VALID_LEAVE_TYPES: ReadonlySet<LeaveType> = new Set([
   "half_day",
   "half_day_morning",
   "half_day_afternoon",
+  "half_day_sick_morning",
+  "half_day_sick_afternoon",
   "paid",
   "lop",
 ]);
@@ -93,6 +103,24 @@ export function isValidLeaveType(value: unknown): value is LeaveType {
 }
 
 export function isHalfDayLeaveType(leaveType: string | null | undefined): boolean {
+  return (
+    leaveType === "half_day"
+    || leaveType === "half_day_morning"
+    || leaveType === "half_day_afternoon"
+    || leaveType === "half_day_sick_morning"
+    || leaveType === "half_day_sick_afternoon"
+  );
+}
+
+export function isHalfDayMorningLeaveType(leaveType: string | null | undefined): boolean {
+  return leaveType === "half_day_morning" || leaveType === "half_day_sick_morning";
+}
+
+export function isSickHalfDayLeaveType(leaveType: string | null | undefined): boolean {
+  return leaveType === "half_day_sick_morning" || leaveType === "half_day_sick_afternoon";
+}
+
+export function isCasualHalfDayLeaveType(leaveType: string | null | undefined): boolean {
   return leaveType === "half_day" || leaveType === "half_day_morning" || leaveType === "half_day_afternoon";
 }
 
@@ -104,11 +132,11 @@ export function getLeaveCreditedWorkSec(leaveType: LeaveType, requiredWorkSec: n
 }
 
 export function getCasualLeaveUsage(leaveType: LeaveType) {
-  return leaveType === "casual" ? 1 : isHalfDayLeaveType(leaveType) ? 0.5 : 0;
+  return leaveType === "casual" ? 1 : isCasualHalfDayLeaveType(leaveType) ? 0.5 : 0;
 }
 
 export function getSickLeaveUsage(leaveType: LeaveType) {
-  return leaveType === "sick" ? 1 : 0;
+  return leaveType === "sick" ? 1 : isSickHalfDayLeaveType(leaveType) ? 0.5 : 0;
 }
 
 export function formatLeaveAmount(value: number) {

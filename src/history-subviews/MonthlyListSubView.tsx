@@ -67,11 +67,10 @@ export function MonthlyListSubView({
     () =>
       state.daySummaries.reduce(
         (acc, item) => {
-          if (item.isPaidLeave) {
-            if (!isHalfDayLeaveType(item.paidLeaveType) || Boolean(item.primarySession)) {
-              acc.monthCasualTaken += getCasualLeaveUsage(item.paidLeaveType as LeaveType);
-            }
-            acc.monthSickTaken += getSickLeaveUsage(item.paidLeaveType as LeaveType);
+          if (item.isPaidLeave && (!isHalfDayLeaveType(item.paidLeaveType) || Boolean(item.primarySession))) {
+            const leaveType = item.paidLeaveType as LeaveType;
+            acc.monthCasualTaken += getCasualLeaveUsage(leaveType);
+            acc.monthSickTaken += getSickLeaveUsage(leaveType);
           }
           return acc;
         },
