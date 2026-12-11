@@ -29,6 +29,7 @@ import { getMonthKey, getTodayDateKey, parseLocalDateTime, toDateTimeOnDate } fr
 import { isHalfDayLeaveType, isHalfDayMorningLeaveType } from "@/utils/leaveUtils";
 import {
   cancelAllLockInNotifications,
+  getNotificationPermissionStatus,
   requestNotificationPermissions,
   scheduleAutoPunchOutNotification,
   scheduleBreakWarningNotification,
@@ -55,6 +56,8 @@ type AppState = {
 type AppContextValue = {
   state: AppState;
   refreshAll: () => Promise<void>;
+  refreshReport: (year?: number) => Promise<void>;
+  refreshAuditLogs: () => Promise<void>;
   setMonthKey: (monthKey: string) => Promise<void>;
   setSelectedReportYear: (year: number) => Promise<void>;
   updateAppSetting: <K extends keyof Settings>(key: K, value: Settings[K]) => Promise<void>;
@@ -157,6 +160,13 @@ const initialState: AppState = {
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
   const latestMonthRequestRef = useRef(initialMonthKey);
+  const monthRequestIdRef = useRef(0);
+  const latestReportRequestRef = useRef(0);
+  const auditRequestIdRef = useRef(0);
+  const reportRequestedRef = useRef(false);
+  const auditRequestedRef = useRef(false);
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
+  const refreshQueuedRef = useRef(false);
   const monthKeyRef = useRef(state.monthKey);
   const reportYearRef = useRef(state.selectedReportYear);
   monthKeyRef.current = state.monthKey;
@@ -173,61 +183,98 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const loadMonth = useCallback(async (monthKey: string, preloadedSettings?: Settings) => {
     latestMonthRequestRef.current = monthKey;
+    const requestId = ++monthRequestIdRef.current;
     const { summaries, sessions } = await getMonthData(monthKey, preloadedSettings);
-    if (latestMonthRequestRef.current === monthKey) {
+    if (latestMonthRequestRef.current === monthKey && requestId === monthRequestIdRef.current) {
       dispatch({ type: "SET_DAY_SUMMARIES", payload: summaries });
       dispatch({ type: "SET_SESSIONS", payload: sessions });
     }
   }, []);
 
   const loadReport = useCallback(async (year: number, preloadedSettings?: Settings, includeYears = true) => {
+    reportYearRef.current = year;
+    const requestId = ++latestReportRequestRef.current;
     const [summary, years] = await Promise.all([
       getReportSummary(year, preloadedSettings),
       includeYears ? getYearsWithSessions() : Promise.resolve(null),
     ]);
-    dispatch({ type: "SET_REPORT_SUMMARY", payload: summary });
-    if (years) {
+    if (requestId === latestReportRequestRef.current && year === reportYearRef.current) {
+      dispatch({ type: "SET_REPORT_SUMMARY", payload: summary });
+    }
+    if (years && requestId === latestReportRequestRef.current) {
       dispatch({ type: "SET_REPORT_YEARS", payload: years });
     }
   }, []);
 
-  const refreshAll = useCallback(async () => {
-    dispatch({ type: "SET_LOADING", payload: true });
+  const refreshReport = useCallback(async (year = reportYearRef.current) => {
+    reportRequestedRef.current = true;
+    reportYearRef.current = year;
     try {
-      const recovered = await recoverActiveSessionIfNeeded();
-      if (recovered.autoClosed) {
-        pushToast("info", "An open session was auto-closed at Work End Time.");
-      }
-
-      const [settings, activeSession, auditLogs, todayLeave] = await Promise.all([
-        getSettings(),
-        getActiveSession(),
-        listAuditLogs(),
-        getPaidLeaveByDate(getTodayDateKey(new Date())),
-      ]);
-
-      dispatch({ type: "SET_SETTINGS", payload: settings });
-      dispatch({ type: "SET_ACTIVE_SESSION", payload: activeSession });
-      dispatch({ type: "SET_AUDIT_LOGS", payload: auditLogs });
-      dispatch({ type: "SET_ACTIVE_LEAVE_TYPE", payload: todayLeave?.leave_type as LeaveType ?? null });
-
-      await Promise.all([
-        loadMonth(monthKeyRef.current, settings),
-        loadReport(reportYearRef.current, settings),
-      ]);
+      await loadReport(year);
     } catch (error) {
-      pushToast("error", error instanceof Error ? error.message : "Something went wrong.");
-    } finally {
-      dispatch({ type: "SET_LOADING", payload: false });
-      dispatch({ type: "SET_READY", payload: true });
+      pushToast("error", error instanceof Error ? error.message : "Unable to load the report.");
     }
-  }, [loadMonth, loadReport, pushToast]);
+  }, [loadReport, pushToast]);
+
+  const refreshAuditLogs = useCallback(async () => {
+    auditRequestedRef.current = true;
+    const requestId = ++auditRequestIdRef.current;
+    try {
+      const logs = await listAuditLogs();
+      if (requestId === auditRequestIdRef.current) {
+        dispatch({ type: "SET_AUDIT_LOGS", payload: logs });
+      }
+    } catch (error) {
+      pushToast("error", error instanceof Error ? error.message : "Unable to load audit history.");
+    }
+  }, [pushToast]);
+
+  const refreshAll = useCallback(async () => {
+    if (refreshInFlightRef.current) {
+      refreshQueuedRef.current = true;
+      await refreshInFlightRef.current;
+      return;
+    }
+    const refreshPromise = (async () => {
+      do {
+        refreshQueuedRef.current = false;
+        dispatch({ type: "SET_LOADING", payload: true });
+        try {
+          const recovered = await recoverActiveSessionIfNeeded();
+          if (recovered.autoClosed) {
+            pushToast("info", "An open session was auto-closed at Work End Time.");
+          }
+          const [settings, activeSession, todayLeave] = await Promise.all([
+            getSettings(),
+            getActiveSession(),
+            getPaidLeaveByDate(getTodayDateKey(new Date())),
+          ]);
+          dispatch({ type: "SET_SETTINGS", payload: settings });
+          dispatch({ type: "SET_ACTIVE_SESSION", payload: activeSession });
+          dispatch({ type: "SET_ACTIVE_LEAVE_TYPE", payload: todayLeave?.leave_type as LeaveType ?? null });
+          const followUps: Promise<unknown>[] = [loadMonth(monthKeyRef.current, settings)];
+          if (reportRequestedRef.current) followUps.push(loadReport(reportYearRef.current, settings));
+          if (auditRequestedRef.current) followUps.push(refreshAuditLogs());
+          await Promise.all(followUps);
+        } catch (error) {
+          pushToast("error", error instanceof Error ? error.message : "Something went wrong.");
+        } finally {
+          dispatch({ type: "SET_LOADING", payload: false });
+          dispatch({ type: "SET_READY", payload: true });
+        }
+      } while (refreshQueuedRef.current);
+    })();
+    refreshInFlightRef.current = refreshPromise;
+    try {
+      await refreshPromise;
+    } finally {
+      if (refreshInFlightRef.current === refreshPromise) refreshInFlightRef.current = null;
+    }
+  }, [loadMonth, loadReport, pushToast, refreshAuditLogs]);
 
   useEffect(() => {
     InteractionManager.runAfterInteractions(() => {
       void (async () => {
-        const granted = await requestNotificationPermissions();
-        dispatch({ type: "SET_NOTIFICATION_PERMISSION", payload: granted });
         await refreshAll();
       })();
     });
@@ -283,7 +330,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [pushToast, refreshAll, state.activeSession, state.settings.workEndTime]);
 
-  const syncNotificationsForActiveSession = useCallback(async () => {
+  const syncNotificationsForActiveSession = useCallback(async (requestPermission = false) => {
     await cancelAllLockInNotifications();
     const active = await getActiveSession();
     if (!active) {
@@ -305,7 +352,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sessionEndFallback: null,
       isHalfDayMorning,
     });
-    if (state.notificationPermissionGranted) {
+    let permissionGranted = state.notificationPermissionGranted || await getNotificationPermissionStatus();
+    if (!permissionGranted && requestPermission) {
+      permissionGranted = await requestNotificationPermissions();
+      dispatch({ type: "SET_NOTIFICATION_PERMISSION", payload: permissionGranted });
+    }
+    if (permissionGranted) {
       await scheduleAutoPunchOutNotification(active.date, latestSettings);
       if (isOnBreak) {
         await scheduleBreakWarningNotification({
@@ -315,18 +367,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           isHalfDay,
         });
       }
-    } else {
+    } else if (!permissionGranted && requestPermission) {
       pushToast("info", "Notifications are off, so Lock-In will use in-app reminders.");
     }
   }, [pushToast, state.notificationPermissionGranted]);
 
   const wrapMutation = useCallback(
-    async (job: () => Promise<void>, successMessage?: string) => {
+    async (job: () => Promise<void>, successMessage?: string, requestNotificationPermission = false) => {
       dispatch({ type: "SET_LOADING", payload: true });
       try {
         await job();
         await refreshAll();
-        await syncNotificationsForActiveSession();
+        await syncNotificationsForActiveSession(requestNotificationPermission);
         if (successMessage) {
           pushToast("success", successMessage);
         }
@@ -362,7 +414,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       handlePunchIn: async () =>
         wrapMutation(async () => {
           await punchIn();
-        }, "Session started."),
+        }, "Session started.", true),
       handlePunchOut: async () =>
         wrapMutation(async () => {
           await punchOut();
@@ -428,6 +480,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const reportYear = Number(monthKey.slice(0, 4));
       if (reportYear !== prevYear) {
         dispatch({ type: "SET_REPORT_YEAR", payload: reportYear });
+        reportRequestedRef.current = true;
         await Promise.all([loadMonth(monthKey), loadReport(reportYear, undefined, false)]);
       } else {
         await loadMonth(monthKey);
@@ -439,6 +492,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setSelectedReportYear = useCallback(
     async (year: number) => {
       dispatch({ type: "SET_REPORT_YEAR", payload: year });
+      reportRequestedRef.current = true;
       await loadReport(year, undefined, false);
     },
     [loadReport],
@@ -448,6 +502,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     () => ({
       state,
       refreshAll,
+      refreshReport,
+      refreshAuditLogs,
       setMonthKey,
       setSelectedReportYear,
       updateAppSetting,
@@ -461,6 +517,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       dismissToast,
       pushToast,
       refreshAll,
+      refreshReport,
+      refreshAuditLogs,
       saveAppSettings,
       setMonthKey,
       setSelectedReportYear,

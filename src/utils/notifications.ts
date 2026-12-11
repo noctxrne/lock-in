@@ -38,6 +38,11 @@ export async function requestNotificationPermissions() {
   return next.granted;
 }
 
+export async function getNotificationPermissionStatus() {
+  const current = await Notifications.getPermissionsAsync();
+  return current.granted;
+}
+
 export async function scheduleAutoPunchOutNotification(date: string, settings: Settings) {
   const triggerDate = toDateTimeOnDate(date, settings.workEndTime);
   if (triggerDate <= new Date()) {
