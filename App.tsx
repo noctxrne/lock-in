@@ -51,7 +51,7 @@ function TabIcon({
 }
 
 function RootNavigator() {
-  const { state } = useAppContext();
+  const { state, refreshReport, refreshAuditLogs } = useAppContext();
   const tokens = useThemeTokens(state.settings.darkMode);
   const insets = useSafeAreaInsets();
 
@@ -102,9 +102,21 @@ function RootNavigator() {
         })}
       >
         <Tab.Screen name="Punch" component={PunchScreen} />
-        <Tab.Screen name="Timeline" component={HistoryScreen} />
-        <Tab.Screen name="Audit" component={AuditScreen} />
-        <Tab.Screen name="Settings" component={SettingsScreen} />
+        <Tab.Screen
+          name="Timeline"
+          component={HistoryScreen}
+          listeners={{ focus: () => { void refreshReport(); } }}
+        />
+        <Tab.Screen
+          name="Audit"
+          component={AuditScreen}
+          listeners={{ focus: () => { void refreshAuditLogs(); } }}
+        />
+        <Tab.Screen
+          name="Settings"
+          component={SettingsScreen}
+          listeners={{ focus: () => { void refreshReport(); } }}
+        />
       </Tab.Navigator>
     </NavigationContainer>
   );
