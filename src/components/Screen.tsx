@@ -2,7 +2,6 @@ import { PropsWithChildren } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleProp, StyleSheet, View, ViewStyle } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AppHeader, HeaderRightAction } from "@/components/AppHeader";
-import { useHasTopModeBar } from "@/drachma/components/AppModeBar";
 import { useScreenHorizontalPadding, useThemeTokens } from "@/theme";
 
 export function Screen({
@@ -21,7 +20,6 @@ export function Screen({
 }>) {
   const tokens = useThemeTokens();
   const horizontalPadding = useScreenHorizontalPadding();
-  const hasTopModeBar = useHasTopModeBar();
 
   const content = scroll ? (
     <ScrollView
@@ -43,11 +41,8 @@ export function Screen({
     <View style={[styles.nonScrollContent, contentStyle]}>{children}</View>
   );
 
-  const Container = hasTopModeBar ? View : SafeAreaView;
-  const containerProps = hasTopModeBar ? {} : { edges: ["top"] as const };
-
   return (
-    <Container {...containerProps} style={[styles.safeArea, { backgroundColor: tokens.colors.bg }]}>
+    <SafeAreaView edges={["top"]} style={[styles.safeArea, { backgroundColor: tokens.colors.bg }]}>
       {title ? <AppHeader title={title} subtitle={subtitle} rightAction={rightAction} /> : null}
       <KeyboardAvoidingView
         style={styles.safeArea}
@@ -56,7 +51,7 @@ export function Screen({
       >
         {content}
       </KeyboardAvoidingView>
-    </Container>
+    </SafeAreaView>
   );
 }
 

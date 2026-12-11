@@ -1,6 +1,7 @@
 import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AppMode } from "@/drachma/types";
 import { useThemeTokens } from "@/theme";
 import { AppIcon, AppIconName } from "./AppIcon";
 
@@ -20,9 +21,19 @@ export function AppNavBar({
   descriptors,
   navigation,
   hasUnreadActivity = false,
-}: BottomTabBarProps & { hasUnreadActivity?: boolean }) {
+  appMode,
+  onSwitchWorkspace,
+}: BottomTabBarProps & {
+  hasUnreadActivity?: boolean;
+  appMode?: AppMode;
+  onSwitchWorkspace?: () => void;
+}) {
   const tokens = useThemeTokens();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const pillWidth = width < 360 ? 44 : tokens.sizes.navPillWidth;
+  const switchTargetLabel = appMode === "drachma" ? "Lock-In" : "Drachma";
+  const switchTargetIcon: AppIconName = appMode === "drachma" ? "fingerprint" : "wallet-outline";
 
   return (
     <View
@@ -86,7 +97,7 @@ export function AppNavBar({
                 style={[
                   styles.pill,
                   {
-                    width: tokens.sizes.navPillWidth,
+                    width: pillWidth,
                     height: tokens.sizes.navPillHeight,
                     borderRadius: tokens.radius.pill,
                     backgroundColor: focused ? tokens.colors.brandTint : "transparent",
@@ -123,6 +134,53 @@ export function AppNavBar({
             </Pressable>
           );
         })}
+
+        {onSwitchWorkspace ? (
+          <>
+            <View style={[styles.switchDivider, { backgroundColor: tokens.colors.line }]} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Switch to ${switchTargetLabel} workspace`}
+              onPress={onSwitchWorkspace}
+              style={({ pressed }) => [
+                styles.tabItem,
+                {
+                  minHeight: tokens.sizes.touchMin,
+                  minWidth: tokens.sizes.touchMin,
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.pill,
+                  {
+                    width: pillWidth,
+                    height: tokens.sizes.navPillHeight,
+                    borderRadius: tokens.radius.pill,
+                    borderWidth: 1,
+                    borderColor: tokens.colors.line,
+                    backgroundColor: tokens.colors.bg,
+                  },
+                ]}
+              >
+                <AppIcon name={switchTargetIcon} size="nav" color={tokens.colors.brand} />
+              </View>
+              <Text
+                numberOfLines={1}
+                style={[
+                  tokens.typography.micro,
+                  {
+                    color: tokens.colors.inkMuted,
+                    marginTop: tokens.spacing.xs,
+                  },
+                ]}
+              >
+                {switchTargetLabel}
+              </Text>
+            </Pressable>
+          </>
+        ) : null}
       </View>
     </View>
   );
@@ -151,5 +209,9 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 3,
     right: 11,
+  },
+  switchDivider: {
+    width: 1,
+    height: 24,
   },
 });

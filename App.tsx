@@ -8,7 +8,6 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AppNavBar } from "@/components/AppNavBar";
 import { ToastNotification } from "@/components/ToastNotification";
 import { AppProvider, useAppContext } from "@/context/AppContext";
-import { AppModeBar, TopModeBarProvider } from "@/drachma/components/AppModeBar";
 import { DrachmaProvider } from "@/drachma/context/DrachmaContext";
 import { DrachmaAnalyticsScreen } from "@/drachma/screens/DrachmaAnalyticsScreen";
 import { DrachmaExpensesScreen } from "@/drachma/screens/DrachmaExpensesScreen";
@@ -79,72 +78,87 @@ function RootNavigator() {
     void persistAppMode(next);
   }, []);
 
+  const toggleWorkspace = useCallback(() => {
+    const next: AppMode = appMode === "lockin" ? "drachma" : "lockin";
+    handleModeChange(next);
+  }, [appMode, handleModeChange]);
+
   const latestAuditId = state.auditLogs[0]?.id ?? 0;
   const hasUnreadActivity =
     state.lastSeenAuditId !== null && latestAuditId > state.lastSeenAuditId;
 
   return (
     <ThemeModeProvider darkMode={state.resolvedDarkMode}>
-      <TopModeBarProvider enabled>
-        <DrachmaProvider active={appMode === "drachma"}>
-          <View style={{ flex: 1, backgroundColor: tokens.colors.bg }}>
-            <StatusBar style={state.resolvedDarkMode ? "light" : "dark"} />
-            <AppModeBar mode={appMode} onChangeMode={handleModeChange} />
-            <ToastNotification />
-            <NavigationContainer
-              key={appMode}
-              theme={{
-                ...(state.resolvedDarkMode ? DarkTheme : DefaultTheme),
-                colors: {
-                  ...(state.resolvedDarkMode ? DarkTheme.colors : DefaultTheme.colors),
-                  background: tokens.colors.bg,
-                  card: tokens.colors.surface,
-                  border: tokens.colors.line,
-                  text: tokens.colors.ink,
-                  primary: tokens.colors.brand,
-                },
-              }}
-            >
-              {appMode === "lockin" ? (
-                <Tab.Navigator
-                  initialRouteName="Punch"
-                  screenOptions={{
-                    headerShown: false,
-                    freezeOnBlur: true,
-                  }}
-                  tabBar={(props) => <AppNavBar {...props} hasUnreadActivity={hasUnreadActivity} />}
-                >
-                  <Tab.Screen name="Punch" component={PunchScreen} />
-                  <Tab.Screen name="Timeline" component={HistoryScreen} />
-                  <Tab.Screen
-                    name="Activity"
-                    component={AuditScreen}
-                    listeners={{
-                      tabPress: () => markActivitySeen(),
-                      focus: () => markActivitySeen(),
-                    }}
+      <DrachmaProvider active={appMode === "drachma"}>
+        <View style={{ flex: 1, backgroundColor: tokens.colors.bg }}>
+          <StatusBar style={state.resolvedDarkMode ? "light" : "dark"} />
+          <ToastNotification />
+          <NavigationContainer
+            key={appMode}
+            theme={{
+              ...(state.resolvedDarkMode ? DarkTheme : DefaultTheme),
+              colors: {
+                ...(state.resolvedDarkMode ? DarkTheme.colors : DefaultTheme.colors),
+                background: tokens.colors.bg,
+                card: tokens.colors.surface,
+                border: tokens.colors.line,
+                text: tokens.colors.ink,
+                primary: tokens.colors.brand,
+              },
+            }}
+          >
+            {appMode === "lockin" ? (
+              <Tab.Navigator
+                initialRouteName="Punch"
+                screenOptions={{
+                  headerShown: false,
+                  freezeOnBlur: true,
+                }}
+                tabBar={(props) => (
+                  <AppNavBar
+                    {...props}
+                    hasUnreadActivity={hasUnreadActivity}
+                    appMode={appMode}
+                    onSwitchWorkspace={toggleWorkspace}
                   />
-                  <Tab.Screen name="Settings" component={SettingsScreen} />
-                </Tab.Navigator>
-              ) : (
-                <DrachmaTab.Navigator
-                  initialRouteName="Meals"
-                  screenOptions={{
-                    headerShown: false,
-                    freezeOnBlur: true,
+                )}
+              >
+                <Tab.Screen name="Punch" component={PunchScreen} />
+                <Tab.Screen name="Timeline" component={HistoryScreen} />
+                <Tab.Screen
+                  name="Activity"
+                  component={AuditScreen}
+                  listeners={{
+                    tabPress: () => markActivitySeen(),
+                    focus: () => markActivitySeen(),
                   }}
-                  tabBar={(props) => <AppNavBar {...props} />}
-                >
-                  <DrachmaTab.Screen name="Meals" component={DrachmaMealsScreen} />
-                  <DrachmaTab.Screen name="Expenses" component={DrachmaExpensesScreen} />
-                  <DrachmaTab.Screen name="Analytics" component={DrachmaAnalyticsScreen} />
-                  <DrachmaTab.Screen name="DrachmaSettings" component={DrachmaSettingsScreen} />
-                </DrachmaTab.Navigator>
-              )}
-            </NavigationContainer>
-          </View>
-        </DrachmaProvider>
-      </TopModeBarProvider>
+                />
+                <Tab.Screen name="Settings" component={SettingsScreen} />
+              </Tab.Navigator>
+            ) : (
+              <DrachmaTab.Navigator
+                initialRouteName="Meals"
+                screenOptions={{
+                  headerShown: false,
+                  freezeOnBlur: true,
+                }}
+                tabBar={(props) => (
+                  <AppNavBar
+                    {...props}
+                    appMode={appMode}
+                    onSwitchWorkspace={toggleWorkspace}
+                  />
+                )}
+              >
+                <DrachmaTab.Screen name="Meals" component={DrachmaMealsScreen} />
+                <DrachmaTab.Screen name="Expenses" component={DrachmaExpensesScreen} />
+                <DrachmaTab.Screen name="Analytics" component={DrachmaAnalyticsScreen} />
+                <DrachmaTab.Screen name="DrachmaSettings" component={DrachmaSettingsScreen} />
+              </DrachmaTab.Navigator>
+            )}
+          </NavigationContainer>
+        </View>
+      </DrachmaProvider>
     </ThemeModeProvider>
   );
 }
