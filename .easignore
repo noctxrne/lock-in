@@ -1,0 +1,60 @@
+# Dependencies
+node_modules/
+
+# Expo / React Native
+.expo/
+.expo-shared/
+.metro-health-check*
+dist/
+web-build/
+expo-env.d.ts
+*.jsbundle
+*.orig.*
+
+# Managed CNG: let EAS generate native projects from app.json
+android/
+ios/
+
+# EAS / credentials
+credentials.json
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.provisionprofile
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.log
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# TypeScript / tooling
+*.tsbuildinfo
+.eslintcache
+
+# IDE / editors, docs & agent tooling
+.idea/
+.vscode/
+.agents/
+.claude/
+.cursor/
+docs/
+*.iml
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
