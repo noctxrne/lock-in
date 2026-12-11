@@ -25,6 +25,7 @@ async function seedAccountDefaults(
   tx: SQLite.SQLiteDatabase,
   accountId: string,
   currencyCode: CurrencyCode = "INR",
+  seedTemplates: boolean = true,
 ) {
   const timestamp = nowIso();
   await tx.runAsync(
@@ -32,6 +33,10 @@ async function seedAccountDefaults(
      VALUES (?, ?, 0, ?)`,
     [accountId, currencyCode, timestamp],
   );
+
+  if (!seedTemplates) {
+    return;
+  }
 
   const existingTemplates = await tx.getFirstAsync<{ count: number }>(
     "SELECT COUNT(*) as count FROM drachma_meal_templates WHERE account_id = ?",
@@ -91,32 +96,17 @@ export async function ensureDefaultAccount(): Promise<DrachmaAccount> {
 
 export async function getActiveAccount(): Promise<DrachmaAccount | null> {
   const db = await getDb();
-  const countRow = await db.getFirstAsync<{ count: number }>(
-    "SELECT COUNT(*) as count FROM drachma_accounts",
-  );
-  if ((countRow?.count ?? 0) === 0) {
-    return ensureDefaultAccount();
-  }
-
   const active = await db.getFirstAsync<DrachmaAccount>(
     `${ACCOUNT_SELECT_SQL} WHERE is_active = 1 LIMIT 1`,
   );
-  if (active) {
-    await withTransaction((tx) => seedAccountDefaults(tx, active.id));
-  }
   return active ?? null;
 }
 
 export async function listAccounts(): Promise<DrachmaAccount[]> {
   const db = await getDb();
-  const rows = await db.getAllAsync<DrachmaAccount>(
+  return db.getAllAsync<DrachmaAccount>(
     `${ACCOUNT_SELECT_SQL} ORDER BY created_at ASC`,
   );
-  if (rows.length === 0) {
-    await ensureDefaultAccount();
-    return db.getAllAsync<DrachmaAccount>(`${ACCOUNT_SELECT_SQL} ORDER BY created_at ASC`);
-  }
-  return rows;
 }
 
 export async function createAccount(params: {
@@ -217,6 +207,9 @@ export async function updateAccountSyncConfig(
   syncToken?: string | null,
 ): Promise<void> {
   const cleanedEndpoint = syncEndpoint?.trim() ? syncEndpoint.trim() : null;
+  if (cleanedEndpoint && !/^https?:\/\/.+/i.test(cleanedEndpoint)) {
+    throw new Error("Enter a valid http:// or https:// sync URL.");
+  }
   const cleanedToken = syncToken?.trim() ? syncToken.trim() : null;
   await withTransaction(async (tx) => {
     await tx.runAsync(
@@ -224,6 +217,80 @@ export async function updateAccountSyncConfig(
       [cleanedEndpoint, cleanedToken, nowIso(), accountId],
     );
   });
+}
+
+export async function connectWithSyncEndpoint(params: {
+  syncEndpoint: string;
+  syncToken?: string | null;
+  currencyCode?: CurrencyCode;
+}): Promise<{ account: DrachmaAccount; syncResult: SyncExecutionResult }> {
+  const cleanedEndpoint = params.syncEndpoint.trim();
+  if (!/^https?:\/\/.+/i.test(cleanedEndpoint)) {
+    throw new Error("Enter a valid http:// or https:// sync URL.");
+  }
+  const cleanedToken = params.syncToken?.trim() ? params.syncToken.trim() : null;
+  let hostLabel = "Drachma Cloud";
+  let hostEmail = `cloud-${Date.now().toString(36)}@drachma.sync`;
+  try {
+    const parsed = new URL(cleanedEndpoint);
+    if (parsed.hostname) {
+      hostLabel = parsed.hostname;
+      hostEmail = `sync@${parsed.hostname}`;
+    }
+  } catch {
+    throw new Error("Enter a valid sync endpoint URL.");
+  }
+
+  const db = await getDb();
+  const existing = await db.getFirstAsync<DrachmaAccount>(
+    `${ACCOUNT_SELECT_SQL} WHERE sync_endpoint = ? LIMIT 1`,
+    [cleanedEndpoint],
+  );
+
+  if (existing) {
+    await withTransaction(async (tx) => {
+      await tx.runAsync("UPDATE drachma_accounts SET is_active = 0");
+      await tx.runAsync(
+        "UPDATE drachma_accounts SET is_active = 1, sync_token = ?, updated_at = ? WHERE id = ?",
+        [cleanedToken, nowIso(), existing.id],
+      );
+    });
+    const syncResult = await syncAccountData(existing.id);
+    const updated = (await getActiveAccount())!;
+    return { account: updated, syncResult };
+  }
+
+  const id = createId("acct");
+  const timestamp = nowIso();
+  await withTransaction(async (tx) => {
+    await tx.runAsync("UPDATE drachma_accounts SET is_active = 0");
+    await tx.runAsync(
+      `INSERT INTO drachma_accounts (id, name, email, password_hash, is_active, sync_endpoint, sync_token, last_synced_at, last_pulled_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 1, ?, ?, NULL, NULL, ?, ?)`,
+      [
+        id,
+        hostLabel,
+        hostEmail,
+        hashPassword(hostEmail, ""),
+        cleanedEndpoint,
+        cleanedToken,
+        timestamp,
+        timestamp,
+      ],
+    );
+    await seedAccountDefaults(tx, id, params.currencyCode ?? "INR", false);
+  });
+
+  try {
+    const syncResult = await syncAccountData(id);
+    const created = (await getActiveAccount())!;
+    return { account: created, syncResult };
+  } catch (error) {
+    await withTransaction(async (tx) => {
+      await tx.runAsync("DELETE FROM drachma_accounts WHERE id = ?", [id]);
+    });
+    throw error;
+  }
 }
 
 export async function getDrachmaSettings(accountId: string): Promise<DrachmaSettings> {
@@ -235,7 +302,7 @@ export async function getDrachmaSettings(accountId: string): Promise<DrachmaSett
   if (row) {
     return row;
   }
-  await withTransaction((tx) => seedAccountDefaults(tx, accountId));
+  await withTransaction((tx) => seedAccountDefaults(tx, accountId, "INR", false));
   return (await db.getFirstAsync<DrachmaSettings>(
     "SELECT * FROM drachma_settings WHERE account_id = ?",
     [accountId],

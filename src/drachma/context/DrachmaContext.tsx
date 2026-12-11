@@ -3,8 +3,8 @@ import { useAppContext } from "@/context/AppContext";
 import { getMonthKey, getTodayDateKey } from "@/utils/formatters";
 import {
   compactDrachmaStorage,
+  connectWithSyncEndpoint,
   createAccount,
-  ensureDefaultAccount,
   getActiveAccount,
   getDrachmaSettings,
   getPendingSyncCount,
@@ -205,14 +205,16 @@ export function DrachmaProvider({
     yearlyReport: null,
   });
 
-  const loadFor = useCallback(async (monthKey: string, selectedYear: number, allowAutoSeed = false) => {
+  const latestLoadSeqRef = useRef(0);
+  const loadFor = useCallback(async (monthKey: string, selectedYear: number, _allowAutoSeed = false) => {
+    const requestSeq = ++latestLoadSeqRef.current;
     setState((prev) => ({ ...prev, loading: true }));
     try {
-      let active = await getActiveAccount();
-      if (!active && allowAutoSeed) {
-        active = await ensureDefaultAccount();
-      }
+      const active = await getActiveAccount();
       const accounts = await listAccounts();
+      if (requestSeq !== latestLoadSeqRef.current) {
+        return;
+      }
 
       if (!active) {
         setState((prev) => ({
@@ -253,6 +255,9 @@ export function DrachmaProvider({
         getYearlyReport(active.id, selectedYear),
       ]);
 
+      if (requestSeq !== latestLoadSeqRef.current) {
+        return;
+      }
       const analytics = computeMonthlyAnalyticsFromData(monthKey, mealLogs, expenses, budgets);
 
       setState({
@@ -355,11 +360,36 @@ export function DrachmaProvider({
           runAction(async () => {
             await signOutAccount();
           }, "Signed out."),
-        updateSyncConfig: async (endpoint, token) =>
-          runAction(async () => {
-            const accountId = requireAccountId();
-            await updateAccountSyncConfig(accountId, endpoint, token);
-          }, "Sync settings updated."),
+        updateSyncConfig: async (endpoint, token) => {
+          try {
+            const cleanedEndpoint = endpoint?.trim() || null;
+            if (!state.account) {
+              if (!cleanedEndpoint) {
+                throw new Error("Enter your sync endpoint URL.");
+              }
+              const res = await connectWithSyncEndpoint({
+                syncEndpoint: cleanedEndpoint,
+                syncToken: token,
+              });
+              await loadFor(state.monthKey, state.selectedYear, false);
+              pushToast("success", res.syncResult.message);
+              return true;
+            }
+            await updateAccountSyncConfig(state.account.id, cleanedEndpoint, token);
+            if (cleanedEndpoint) {
+              const syncResult = await syncAccountData(state.account.id);
+              await loadFor(state.monthKey, state.selectedYear, false);
+              pushToast("success", syncResult.message);
+            } else {
+              await loadFor(state.monthKey, state.selectedYear, false);
+              pushToast("success", "Switched to offline-first local mode.");
+            }
+            return true;
+          } catch (error) {
+            pushToast("error", error instanceof Error ? error.message : "Could not update sync settings.");
+            return false;
+          }
+        },
         syncNow: async () => {
           try {
             const accountId = requireAccountId();

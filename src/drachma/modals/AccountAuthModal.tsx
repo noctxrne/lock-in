@@ -30,24 +30,26 @@ export function AccountAuthModal({
 }) {
   const tokens = useThemeTokens();
   const [tab, setTab] = useState<"Switch" | "Create" | "Sign in" | "Sync URL">(
-    accounts.length > 0 ? "Switch" : "Create",
+    accounts.length > 0 ? "Switch" : "Sync URL",
   );
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [syncUrl, setSyncUrl] = useState("");
   const [syncToken, setSyncToken] = useState("");
+  const [showToken, setShowToken] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
-    setTab(accounts.length > 0 && activeAccount ? "Switch" : "Create");
+    setTab(accounts.length > 0 && activeAccount ? "Switch" : "Sync URL");
     setName("");
     setEmail("");
     setPassword("");
     setSyncUrl(activeAccount?.sync_endpoint ?? "");
     setSyncToken(activeAccount?.sync_token ?? "");
+    setShowToken(false);
     setError(null);
   }, [accounts.length, activeAccount, visible]);
 
@@ -95,12 +97,18 @@ export function AccountAuthModal({
   };
 
   const handleSaveSyncUrl = async () => {
+    if (!activeAccount && !syncUrl.trim()) {
+      setError("Enter your sync endpoint URL to connect.");
+      return;
+    }
     setError(null);
     setSubmitting(true);
     try {
       const ok = await onUpdateSyncConfig(syncUrl.trim() || null, syncToken.trim() || null);
       if (ok !== false) {
         onClose();
+      } else {
+        setError("Could not connect or sync. Verify your Sync URL and Bearer token.");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save sync settings.");
@@ -228,6 +236,9 @@ export function AccountAuthModal({
 
         {tab === "Sign in" ? (
           <View style={{ gap: tokens.spacing.sm }}>
+            <Text style={[tokens.typography.secondary, { color: tokens.colors.inkMuted }]}>
+              Sign in to an account stored on this device. To connect your online Drachma account, use the Sync URL tab with your sync endpoint and Bearer token.
+            </Text>
             <TextInput
               accessibilityLabel="Account email"
               value={email}
@@ -268,7 +279,7 @@ export function AccountAuthModal({
         {tab === "Sync URL" ? (
           <View style={{ gap: tokens.spacing.sm }}>
             <Text style={[tokens.typography.secondary, { color: tokens.colors.inkMuted }]}>
-              Connect a Supabase Edge Function or REST sync endpoint (see docs/drachma-sync.md). Leave blank for offline-first local mode.
+              Enter your Drachma sync endpoint URL and Bearer token to connect and sync immediately. Leave blank (when signed in) for offline-first local mode.
             </Text>
             <TextInput
               accessibilityLabel="Sync endpoint URL"
@@ -276,7 +287,7 @@ export function AccountAuthModal({
               onChangeText={setSyncUrl}
               autoCapitalize="none"
               keyboardType="url"
-              placeholder="https://<project>.supabase.co/functions/v1/drachma-sync"
+              placeholder="https://<your-app>/api/drachma/sync"
               placeholderTextColor={tokens.colors.inkMuted}
               style={[
                 styles.input,
@@ -289,8 +300,8 @@ export function AccountAuthModal({
               value={syncToken}
               onChangeText={setSyncToken}
               autoCapitalize="none"
-              secureTextEntry
-              placeholder="Optional Bearer token / API key"
+              secureTextEntry={!showToken}
+              placeholder="Bearer token / API key"
               placeholderTextColor={tokens.colors.inkMuted}
               style={[
                 styles.input,
@@ -299,10 +310,16 @@ export function AccountAuthModal({
               ]}
             />
             <Button
-              label="Save sync settings"
+              label={showToken ? "Hide token" : "Show token"}
+              variant="ghost"
+              size="compact"
+              onPress={() => setShowToken((prev) => !prev)}
+            />
+            <Button
+              label={activeAccount ? "Save & sync now" : "Connect & sync"}
               variant="primary"
               icon="cloud-sync-outline"
-              disabled={submitting || !activeAccount}
+              disabled={submitting}
               onPress={() => void handleSaveSyncUrl()}
             />
           </View>
