@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Animated, LayoutChangeEvent, Pressable, StyleSheet, Text, View } from "react-native";
+import { Animated, LayoutChangeEvent, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { useThemeTokens } from "@/theme";
 
@@ -21,10 +21,10 @@ export function SegmentedControl<T extends string>({
   const translateX = useRef(new Animated.Value(0)).current;
   const hasMeasuredRef = useRef(false);
 
-  const trackPadding = tokens.spacing.xs;
+  const trackPadding = 3;
   const segmentWidth =
-    trackWidth > trackPadding * 2 && options.length > 0
-      ? (trackWidth - trackPadding * 2) / options.length
+    trackWidth > trackPadding * 2 + 2 && options.length > 0
+      ? (trackWidth - trackPadding * 2 - 2) / options.length
       : 0;
 
   useEffect(() => {
@@ -61,6 +61,7 @@ export function SegmentedControl<T extends string>({
         {
           height: tokens.sizes.segmentedHeight,
           backgroundColor: tokens.colors.surfaceAlt,
+          borderColor: tokens.colors.line,
           borderRadius: tokens.radius.control,
           padding: trackPadding,
         },
@@ -71,15 +72,24 @@ export function SegmentedControl<T extends string>({
           pointerEvents="none"
           style={[
             styles.thumb,
-            tokens.elevation.shadow,
             {
               width: segmentWidth,
               top: trackPadding,
               bottom: trackPadding,
               left: trackPadding,
               backgroundColor: tokens.colors.surface,
-              borderRadius: tokens.radius.control,
+              borderColor: tokens.colors.lineStrong,
+              borderRadius: Math.max(4, tokens.radius.control - trackPadding),
               transform: [{ translateX }],
+              ...(Platform.OS === "web"
+                ? ({ boxShadow: "0 1px 2px rgba(0, 0, 0, 0.04)" } as Record<string, unknown>)
+                : {
+                    shadowColor: tokens.colors.shadowColor,
+                    shadowOffset: { width: 0, height: 1 },
+                    shadowOpacity: 0.04,
+                    shadowRadius: 2,
+                    elevation: 0,
+                  }),
             },
           ]}
         />
@@ -130,10 +140,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     position: "relative",
-    overflow: "visible",
+    overflow: "hidden",
+    borderWidth: 1,
   },
   thumb: {
     position: "absolute",
+    borderWidth: 1,
   },
   segment: {
     flex: 1,

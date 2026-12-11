@@ -1,0 +1,299 @@
+import { useEffect, useState } from "react";
+import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { BottomSheet } from "@/components/BottomSheet";
+import { Button } from "@/components/Button";
+import { useThemeTokens } from "@/theme";
+import { getTodayDateKey } from "@/utils/formatters";
+import { getCurrencyMeta } from "../constants";
+import { CurrencyCode } from "../types";
+
+function isValidDateKey(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
+
+export function EmiPlanModal({
+  visible,
+  currencyCode,
+  onClose,
+  onCreate,
+}: {
+  visible: boolean;
+  currencyCode: CurrencyCode;
+  onClose: () => void;
+  onCreate: (input: {
+    title: string;
+    lender: string | null;
+    monthlyAmount: number;
+    totalInstallments: number;
+    startDate: string;
+    dueDay: number;
+    initialPaidCount: number;
+    syncToExpenses: boolean;
+  }) => Promise<void>;
+}) {
+  const tokens = useThemeTokens();
+  const symbol = getCurrencyMeta(currencyCode).symbol;
+
+  const [title, setTitle] = useState("");
+  const [lender, setLender] = useState("");
+  const [monthlyAmountText, setMonthlyAmountText] = useState("");
+  const [totalText, setTotalText] = useState("12");
+  const [paidText, setPaidText] = useState("0");
+  const [startDate, setStartDate] = useState(getTodayDateKey());
+  const [syncToExpenses, setSyncToExpenses] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!visible) return;
+    setTitle("");
+    setLender("");
+    setMonthlyAmountText("");
+    setTotalText("12");
+    setPaidText("0");
+    setStartDate(getTodayDateKey());
+    setSyncToExpenses(true);
+    setError(null);
+  }, [visible]);
+
+  const handleSubmit = async () => {
+    const monthlyAmount = Number(monthlyAmountText);
+    const totalInstallments = Math.floor(Number(totalText));
+    const initialPaidCount = Math.max(0, Math.floor(Number(paidText) || 0));
+
+    if (!title.trim()) {
+      setError("Enter a loan or EMI name.");
+      return;
+    }
+    if (!Number.isFinite(monthlyAmount) || monthlyAmount <= 0) {
+      setError("Enter a valid monthly EMI amount.");
+      return;
+    }
+    if (!Number.isFinite(totalInstallments) || totalInstallments < 1 || totalInstallments > 360) {
+      setError("Total installments must be between 1 and 360.");
+      return;
+    }
+    if (initialPaidCount > totalInstallments) {
+      setError("Already paid installments cannot exceed total installments.");
+      return;
+    }
+    if (!isValidDateKey(startDate)) {
+      setError("Enter a valid YYYY-MM-DD start date.");
+      return;
+    }
+
+    const dueDay = Number(startDate.split("-")[2]) || 5;
+    setError(null);
+    setSubmitting(true);
+    try {
+      await onCreate({
+        title: title.trim(),
+        lender: lender.trim() || null,
+        monthlyAmount,
+        totalInstallments,
+        startDate,
+        dueDay,
+        initialPaidCount,
+        syncToExpenses,
+      });
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <BottomSheet visible={visible} onClose={onClose}>
+      <ScrollView
+        contentContainerStyle={{ gap: tokens.spacing.md }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={{ gap: 2 }}>
+          <Text style={[tokens.typography.heading, { color: tokens.colors.ink }]}>Add EMI / loan plan</Text>
+          <Text style={[tokens.typography.secondary, { color: tokens.colors.inkMuted }]}>
+            Track monthly installments and optionally sync paid EMIs into Expenses.
+          </Text>
+        </View>
+
+        <View style={{ gap: 4 }}>
+          <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>PLAN NAME</Text>
+          <TextInput
+            value={title}
+            onChangeText={setTitle}
+            placeholder="e.g. Laptop EMI, Bike Loan"
+            placeholderTextColor={tokens.colors.inkMuted}
+            style={[
+              styles.input,
+              tokens.typography.body,
+              {
+                color: tokens.colors.ink,
+                backgroundColor: tokens.colors.surfaceAlt,
+                borderRadius: tokens.radius.control,
+              },
+            ]}
+          />
+        </View>
+
+        <View style={[styles.row, { gap: tokens.spacing.sm }]}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>
+              MONTHLY EMI ({symbol})
+            </Text>
+            <TextInput
+              value={monthlyAmountText}
+              onChangeText={setMonthlyAmountText}
+              keyboardType="decimal-pad"
+              placeholder="4500"
+              placeholderTextColor={tokens.colors.inkMuted}
+              style={[
+                styles.input,
+                tokens.typography.bodyMedium,
+                tokens.tabularNums,
+                {
+                  color: tokens.colors.ink,
+                  backgroundColor: tokens.colors.surfaceAlt,
+                  borderRadius: tokens.radius.control,
+                },
+              ]}
+            />
+          </View>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>LENDER (OPTIONAL)</Text>
+            <TextInput
+              value={lender}
+              onChangeText={setLender}
+              placeholder="e.g. HDFC"
+              placeholderTextColor={tokens.colors.inkMuted}
+              style={[
+                styles.input,
+                tokens.typography.body,
+                {
+                  color: tokens.colors.ink,
+                  backgroundColor: tokens.colors.surfaceAlt,
+                  borderRadius: tokens.radius.control,
+                },
+              ]}
+            />
+          </View>
+        </View>
+
+        <View style={[styles.row, { gap: tokens.spacing.sm }]}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>TOTAL MONTHS</Text>
+            <TextInput
+              value={totalText}
+              onChangeText={setTotalText}
+              keyboardType="number-pad"
+              placeholder="12"
+              placeholderTextColor={tokens.colors.inkMuted}
+              style={[
+                styles.input,
+                tokens.typography.bodyMedium,
+                tokens.tabularNums,
+                {
+                  color: tokens.colors.ink,
+                  backgroundColor: tokens.colors.surfaceAlt,
+                  borderRadius: tokens.radius.control,
+                },
+              ]}
+            />
+          </View>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>ALREADY PAID</Text>
+            <TextInput
+              value={paidText}
+              onChangeText={setPaidText}
+              keyboardType="number-pad"
+              placeholder="0"
+              placeholderTextColor={tokens.colors.inkMuted}
+              style={[
+                styles.input,
+                tokens.typography.bodyMedium,
+                tokens.tabularNums,
+                {
+                  color: tokens.colors.ink,
+                  backgroundColor: tokens.colors.surfaceAlt,
+                  borderRadius: tokens.radius.control,
+                },
+              ]}
+            />
+          </View>
+        </View>
+
+        <View style={{ gap: 4 }}>
+          <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>FIRST DUE DATE</Text>
+          <TextInput
+            value={startDate}
+            onChangeText={setStartDate}
+            placeholder="YYYY-MM-DD"
+            placeholderTextColor={tokens.colors.inkMuted}
+            style={[
+              styles.input,
+              tokens.typography.bodyMedium,
+              tokens.tabularNums,
+              {
+                color: tokens.colors.ink,
+                backgroundColor: tokens.colors.surfaceAlt,
+                borderRadius: tokens.radius.control,
+              },
+            ]}
+          />
+        </View>
+
+        <View style={styles.switchRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={[tokens.typography.bodyMedium, { color: tokens.colors.ink }]}>
+              Sync paid installments to Expenses
+            </Text>
+            <Text style={[tokens.typography.secondary, { color: tokens.colors.inkMuted }]}>
+              Logs an EMI & Loans expense automatically when marked paid
+            </Text>
+          </View>
+          <Switch
+            accessibilityRole="switch"
+            accessibilityLabel="Sync paid installments to Expenses"
+            value={syncToExpenses}
+            onValueChange={setSyncToExpenses}
+            trackColor={{ false: tokens.colors.lineStrong, true: tokens.colors.brand }}
+            thumbColor={tokens.colors.surface}
+          />
+        </View>
+
+        {error ? (
+          <Text style={[tokens.typography.secondary, { color: tokens.colors.danger }]}>{error}</Text>
+        ) : null}
+
+        <View style={[styles.row, { gap: tokens.spacing.sm }]}>
+          <Button label="Cancel" variant="secondary" flex onPress={onClose} />
+          <Button
+            label="Create plan"
+            variant="primary"
+            icon="check"
+            flex
+            disabled={submitting}
+            onPress={() => void handleSubmit()}
+          />
+        </View>
+      </ScrollView>
+    </BottomSheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: "row",
+  },
+  input: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+  },
+  switchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+});

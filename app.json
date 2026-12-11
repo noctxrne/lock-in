@@ -23,7 +23,8 @@
       "@react-native-community/datetimepicker",
       "expo-asset",
       "expo-document-picker",
-      "expo-font"
+      "expo-font",
+      "expo-image-picker"
     ],
     "ios": {
       "bundleIdentifier": "com.lockin.timetracker",

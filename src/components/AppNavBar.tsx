@@ -9,6 +9,10 @@ const TAB_CONFIG: Record<string, { label: string; icon: AppIconName }> = {
   Timeline: { label: "Timeline", icon: "calendar-month-outline" },
   Activity: { label: "Activity", icon: "history" },
   Settings: { label: "Settings", icon: "tune" },
+  Meals: { label: "Meals", icon: "silverware-fork-knife" },
+  Expenses: { label: "Expenses", icon: "wallet-outline" },
+  Analytics: { label: "Analytics", icon: "chart-donut" },
+  DrachmaSettings: { label: "Settings", icon: "tune" },
 };
 
 export function AppNavBar({
