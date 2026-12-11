@@ -306,7 +306,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const [settings, activeSession, auditLogs, todayLeave] = await Promise.all([
         getSettings(),
         getActiveSession(),
-        listAuditLogs(500),
+        listAuditLogs(200),
         getPaidLeaveByDate(getTodayDateKey(new Date())),
       ]);
 

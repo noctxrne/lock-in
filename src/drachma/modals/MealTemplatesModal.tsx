@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
 import { BottomSheet } from "@/components/BottomSheet";
 import { Button } from "@/components/Button";
@@ -19,8 +19,8 @@ export function MealTemplatesModal({
   templates: MealTemplate[];
   currencyCode: CurrencyCode;
   onClose: () => void;
-  onSaveTemplate: (input: { id?: string; name: string; price: number; isActive?: boolean }) => Promise<void>;
-  onDeleteTemplate: (templateId: string) => Promise<void>;
+  onSaveTemplate: (input: { id?: string; name: string; price: number; isActive?: boolean }) => Promise<boolean | void>;
+  onDeleteTemplate: (templateId: string) => Promise<boolean | void>;
 }) {
   const tokens = useThemeTokens();
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
@@ -28,6 +28,7 @@ export function MealTemplatesModal({
   const [priceText, setPriceText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const startEdit = (tpl: MealTemplate) => {
     setEditingId(tpl.id);
@@ -43,6 +44,12 @@ export function MealTemplatesModal({
     setError(null);
   };
 
+  useEffect(() => {
+    if (visible) {
+      resetForm();
+    }
+  }, [visible]);
+
   const handleSave = async () => {
     const parsedPrice = Number(priceText);
     if (!name.trim()) {
@@ -56,11 +63,63 @@ export function MealTemplatesModal({
     setError(null);
     setSaving(true);
     try {
-      await onSaveTemplate({ id: editingId, name: name.trim(), price: parsedPrice, isActive: true });
-      resetForm();
+      const ok = await onSaveTemplate({ id: editingId, name: name.trim(), price: parsedPrice, isActive: true });
+      if (ok !== false) {
+        resetForm();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save meal template.");
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleToggleActive = async (tpl: MealTemplate) => {
+    if (busyId) return;
+    setError(null);
+    setBusyId(tpl.id);
+    try {
+      await onSaveTemplate({
+        id: tpl.id,
+        name: tpl.name,
+        price: tpl.price,
+        isActive: tpl.is_active !== 1,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update meal template.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDelete = (tpl: MealTemplate) => {
+    if (busyId) return;
+    const runDelete = async () => {
+      setError(null);
+      setBusyId(tpl.id);
+      try {
+        await onDeleteTemplate(tpl.id);
+        if (editingId === tpl.id) {
+          resetForm();
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not delete meal template.");
+      } finally {
+        setBusyId(null);
+      }
+    };
+
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      if (window.confirm(`Delete meal template "${tpl.name}"?`)) {
+        void runDelete();
+      }
+      return;
+    }
+
+    Alert.alert("Delete meal template", `Remove "${tpl.name}" from your templates?`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: () => void runDelete() },
+    ]);
   };
 
   return (
@@ -92,6 +151,7 @@ export function MealTemplatesModal({
           </Text>
           <View style={[styles.inputRow, { gap: tokens.spacing.sm }]}>
             <TextInput
+              accessibilityLabel="Meal template name"
               value={name}
               onChangeText={setName}
               placeholder="Name (e.g. Breakfast)"
@@ -108,6 +168,7 @@ export function MealTemplatesModal({
               ]}
             />
             <TextInput
+              accessibilityLabel="Meal template price"
               value={priceText}
               onChangeText={setPriceText}
               keyboardType="decimal-pad"
@@ -182,15 +243,9 @@ export function MealTemplatesModal({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={active ? `Hide ${tpl.name}` : `Show ${tpl.name}`}
-                  onPress={() =>
-                    void onSaveTemplate({
-                      id: tpl.id,
-                      name: tpl.name,
-                      price: tpl.price,
-                      isActive: !active,
-                    })
-                  }
-                  style={styles.iconBtn}
+                  disabled={busyId === tpl.id}
+                  onPress={() => void handleToggleActive(tpl)}
+                  style={[styles.iconBtn, { opacity: busyId === tpl.id ? 0.45 : 1 }]}
                 >
                   <AppIcon
                     name={active ? "eye-outline" : "eye-off-outline"}
@@ -202,8 +257,9 @@ export function MealTemplatesModal({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Delete ${tpl.name}`}
-                  onPress={() => void onDeleteTemplate(tpl.id)}
-                  style={styles.iconBtn}
+                  disabled={busyId === tpl.id}
+                  onPress={() => handleDelete(tpl)}
+                  style={[styles.iconBtn, { opacity: busyId === tpl.id ? 0.45 : 1 }]}
                 >
                   <AppIcon name="trash-can-outline" size="inline" color={tokens.colors.danger} />
                 </Pressable>
@@ -229,12 +285,14 @@ const styles = StyleSheet.create({
   },
   nameInput: {
     flex: 2,
+    minWidth: 0,
     minHeight: 44,
     borderWidth: 1,
     paddingHorizontal: 12,
   },
   priceInput: {
     flex: 1,
+    minWidth: 0,
     minHeight: 44,
     borderWidth: 1,
     paddingHorizontal: 12,

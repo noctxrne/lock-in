@@ -18,6 +18,7 @@ import { LeaveType } from "@/types";
 import { formatDateLabel, formatMonthYearLabel, getMonthKey, getTodayDateKey, parseLocalDateTime, shiftMonthKey } from "@/utils/formatters";
 import { getLeaveTypeColor, getLeaveTypeLabel } from "@/utils/leaveUtils";
 import { calculateSessionMetrics } from "@/utils/timeCalculations";
+import { validateSession } from "@/utils/validators";
 
 type ViewMode = "Calendar" | "Report";
 
@@ -31,7 +32,7 @@ const DAY_TYPE_OPTIONS: Array<{ type: LeaveType; label: string; subtitle: string
 ];
 
 export function HistoryScreen() {
-  const { state, actions, setMonthKey } = useAppContext();
+  const { state, actions, setMonthKey, pushToast } = useAppContext();
   const tokens = useThemeTokens();
   const horizontalPadding = useScreenHorizontalPadding();
   const reducedMotion = useReducedMotion();
@@ -223,6 +224,15 @@ export function HistoryScreen() {
     makeActive?: boolean;
   }) => {
     if (!createDate) {
+      return;
+    }
+    const validationError = validateSession({
+      punchIn: payload.punchIn,
+      punchOut: payload.punchOut,
+      breaks: payload.breaks.map((item) => ({ start: item.break_in, end: item.break_out })),
+    });
+    if (validationError) {
+      pushToast("error", validationError);
       return;
     }
     const targetDate = createDate;
@@ -531,18 +541,31 @@ export function HistoryScreen() {
         date={editingSession?.date ?? state.monthKey}
         session={editingSession}
         onCancel={() => setEditingSessionId(null)}
-        onSave={(payload) => {
+        onSave={async (payload) => {
           if (!editingSession) {
             return;
           }
+          const validationError = validateSession({
+            punchIn: payload.punchIn,
+            punchOut: payload.punchOut,
+            breaks: payload.breaks.map((item) => ({ start: item.break_in, end: item.break_out })),
+          });
+          if (validationError) {
+            pushToast("error", validationError);
+            return;
+          }
+          if (!payload.punchOut && state.activeSession && state.activeSession.id !== editingSession.id) {
+            pushToast("error", "Another active session already exists. Finish it before setting this session as active.");
+            return;
+          }
           const targetId = editingSession.id;
-          setEditingSessionId(null);
-          void actions.handleUpdateSession({
+          await actions.handleUpdateSession({
             sessionId: targetId,
             punchIn: payload.punchIn,
             punchOut: payload.punchOut,
             breaks: payload.breaks,
           });
+          setEditingSessionId(null);
         }}
         onDelete={editingSession ? () => handleDeleteSession(editingSession.id) : undefined}
         onSetPrimary={

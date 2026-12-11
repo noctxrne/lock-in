@@ -1,8 +1,9 @@
 import { getDb, withTransaction } from "@/db/client";
 import { getSettings } from "@/db/settings";
 import { BreakRecord, LeaveType, OvertimeOffsetRecord, SessionRecord, Settings } from "@/types";
-import { formatMonthYearLabel, getMonthKey, shiftMonthKey, toIso } from "@/utils/formatters";
+import { formatMonthYearLabel, toIso } from "@/utils/formatters";
 import { calculateSessionMetrics, defaultSettings } from "@/utils/timeCalculations";
+import { validateSession } from "@/utils/validators";
 
 type ExportSession = {
   date: string;
@@ -55,8 +56,6 @@ async function getBreaksBySessionId() {
   }
   return grouped;
 }
-
-const JSON_RETENTION_MONTHS = 2;
 
 const VALID_LEAVE_TYPES: ReadonlySet<LeaveType> = new Set([
   "casual",
@@ -138,29 +137,6 @@ function sanitizeSettings(raw: unknown, fallback: Settings = defaultSettings()):
   };
 }
 
-function getRetentionCutoffMonthKey(referenceDate = new Date(), retentionMonths = JSON_RETENTION_MONTHS) {
-  let cutoff = getMonthKey(referenceDate);
-  for (let i = 1; i < retentionMonths; i += 1) {
-    cutoff = shiftMonthKey(cutoff, -1);
-  }
-  return cutoff;
-}
-
-function isWithinRetentionPeriod(date: unknown, cutoffMonthKey: string): date is string {
-  return isValidDateKey(date) && date.slice(0, 7) >= cutoffMonthKey;
-}
-
-function applyJsonRetentionPeriod(payload: AppDataPayload, referenceDate = new Date()): AppDataPayload {
-  const cutoffMonthKey = getRetentionCutoffMonthKey(referenceDate);
-  return {
-    ...payload,
-    sessions: payload.sessions.filter((item) => isWithinRetentionPeriod(item.date, cutoffMonthKey)),
-    paidLeaveDates: payload.paidLeaveDates.filter((item) => isWithinRetentionPeriod(item.date, cutoffMonthKey)),
-    dayNotes: payload.dayNotes.filter((item) => isWithinRetentionPeriod(item.date, cutoffMonthKey)),
-    overtimeOffsets: payload.overtimeOffsets.filter((item) => isWithinRetentionPeriod(item.targetDate, cutoffMonthKey)),
-  };
-}
-
 export async function exportAppData(): Promise<string> {
   const db = await getDb();
   const settings = await getSettings();
@@ -199,7 +175,7 @@ export async function exportAppData(): Promise<string> {
     })),
   };
 
-  return JSON.stringify(applyJsonRetentionPeriod(payload), null, 2);
+  return JSON.stringify(payload, null, 2);
 }
 
 function monthNameToNumber(name: string) {
@@ -353,7 +329,16 @@ function normalizePayload(raw: string): AppDataPayload {
                     breakOut: typeof item.breakOut === "string" ? item.breakOut : null,
                   }))
               : [],
-          })),
+          }))
+          .filter(
+            (session) =>
+              session.punchIn !== null
+              && validateSession({
+                punchIn: session.punchIn,
+                punchOut: session.punchOut,
+                breaks: session.breaks.map((item) => ({ start: item.breakIn, end: item.breakOut })),
+              }) === null,
+          ),
         paidLeaveDates: Array.isArray(parsed.paidLeaveDates)
           ? parsed.paidLeaveDates
               .map((item) =>
@@ -397,7 +382,7 @@ function normalizePayload(raw: string): AppDataPayload {
 }
 
 export async function importAppData(raw: string, mode: "merge" | "replace" = "merge") {
-  const payload = applyJsonRetentionPeriod(normalizePayload(raw));
+  const payload = normalizePayload(raw);
   const currentSettings = await getSettings();
   const importedDates = new Set<string>([
     ...payload.sessions.map((item) => item.date),

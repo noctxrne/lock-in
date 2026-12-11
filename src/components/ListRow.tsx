@@ -77,14 +77,14 @@ export function ListRow({
           </Text>
         ) : null}
         {errorText ? (
-          <Text style={[tokens.typography.secondary, { color: tokens.colors.danger }]}>
+          <Text style={[tokens.typography.secondary, styles.errorText, { color: tokens.colors.danger }]}>
             {errorText}
           </Text>
         ) : null}
       </View>
 
       {trailing || trailingSubtext || chevron ? (
-        <View style={[styles.trailingWrap, { gap: tokens.spacing.xs }]}>
+        <View style={[styles.trailingWrap, { gap: tokens.spacing.sm }]}>
           {trailing}
           {trailingSubtext ? (
             <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: tokens.colors.inkMuted }]}>
@@ -143,12 +143,15 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 2,
   },
+  errorText: {
+    marginTop: 2,
+  },
   trailingWrap: {
     flexDirection: "row",
     alignItems: "center",
     flexShrink: 0,
   },
   divider: {
-    height: 1,
+    height: StyleSheet.hairlineWidth,
   },
 });

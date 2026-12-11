@@ -47,7 +47,15 @@ export function AppNavBar({
         },
       ]}
     >
-      <View style={[styles.row, { height: tokens.sizes.navBarHeight }]}>
+      <View
+        style={[
+          styles.row,
+          {
+            height: tokens.sizes.navBarHeight,
+            paddingHorizontal: tokens.spacing.xs,
+          },
+        ]}
+      >
         {state.routes.map((route, index) => {
           const { options } = descriptors[route.key];
           const focused = state.index === index;
@@ -114,6 +122,7 @@ export function AppNavBar({
                         height: tokens.sizes.badgeDot,
                         borderRadius: tokens.radius.pill,
                         backgroundColor: tokens.colors.brand,
+                        right: Math.round(pillWidth * 0.22),
                       },
                     ]}
                   />
@@ -137,7 +146,7 @@ export function AppNavBar({
 
         {onSwitchWorkspace ? (
           <>
-            <View style={[styles.switchDivider, { backgroundColor: tokens.colors.line }]} />
+            <View style={[styles.switchDivider, { backgroundColor: tokens.colors.lineStrong }]} />
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Switch to ${switchTargetLabel} workspace`}
@@ -151,33 +160,37 @@ export function AppNavBar({
                 },
               ]}
             >
-              <View
-                style={[
-                  styles.pill,
-                  {
-                    width: pillWidth,
-                    height: tokens.sizes.navPillHeight,
-                    borderRadius: tokens.radius.pill,
-                    borderWidth: 1,
-                    borderColor: tokens.colors.line,
-                    backgroundColor: tokens.colors.bg,
-                  },
-                ]}
-              >
-                <AppIcon name={switchTargetIcon} size="nav" color={tokens.colors.brand} />
-              </View>
-              <Text
-                numberOfLines={1}
-                style={[
-                  tokens.typography.micro,
-                  {
-                    color: tokens.colors.inkMuted,
-                    marginTop: tokens.spacing.xs,
-                  },
-                ]}
-              >
-                {switchTargetLabel}
-              </Text>
+              {({ pressed }) => (
+                <>
+                  <View
+                    style={[
+                      styles.pill,
+                      {
+                        width: pillWidth,
+                        height: tokens.sizes.navPillHeight,
+                        borderRadius: tokens.radius.pill,
+                        borderWidth: StyleSheet.hairlineWidth,
+                        borderColor: tokens.colors.lineStrong,
+                        backgroundColor: pressed ? tokens.colors.surfaceAlt : tokens.colors.bg,
+                      },
+                    ]}
+                  >
+                    <AppIcon name={switchTargetIcon} size="nav" color={tokens.colors.ink} />
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      tokens.typography.micro,
+                      {
+                        color: tokens.colors.inkMuted,
+                        marginTop: tokens.spacing.xs,
+                      },
+                    ]}
+                  >
+                    {switchTargetLabel}
+                  </Text>
+                </>
+              )}
             </Pressable>
           </>
         ) : null}
@@ -188,7 +201,7 @@ export function AppNavBar({
 
 const styles = StyleSheet.create({
   bar: {
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   row: {
     flexDirection: "row",
@@ -207,11 +220,12 @@ const styles = StyleSheet.create({
   },
   badgeDot: {
     position: "absolute",
-    top: 3,
-    right: 11,
+    top: 4,
   },
   switchDivider: {
-    width: 1,
-    height: 24,
+    width: StyleSheet.hairlineWidth,
+    height: 28,
+    marginHorizontal: 2,
+    alignSelf: "center",
   },
 });

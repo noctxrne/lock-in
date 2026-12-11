@@ -41,7 +41,12 @@ export function AppHeader({
         },
       ]}
     >
-      <View style={styles.titleBlock}>
+      <View
+        style={[
+          styles.titleBlock,
+          { paddingRight: rightAction ? tokens.spacing.md : 0 },
+        ]}
+      >
         <Text
           numberOfLines={1}
           style={[tokens.typography.title, { color: tokens.colors.ink }]}
@@ -64,6 +69,7 @@ export function AppHeader({
             accessibilityRole="button"
             accessibilityLabel={rightAction.accessibilityLabel}
             onPress={rightAction.onPress}
+            hitSlop={tokens.spacing.xs}
             style={({ pressed }) => [
               styles.iconHitArea,
               {
@@ -71,6 +77,7 @@ export function AppHeader({
                 minHeight: tokens.sizes.touchMin,
                 borderRadius: tokens.radius.pill,
                 backgroundColor: pressed ? tokens.colors.surfaceAlt : "transparent",
+                opacity: pressed ? 0.85 : 1,
               },
             ]}
           >
@@ -86,8 +93,9 @@ export function AppHeader({
               {
                 minHeight: tokens.sizes.touchMin,
                 paddingHorizontal: tokens.spacing.sm,
+                marginRight: -tokens.spacing.sm,
                 borderRadius: tokens.radius.control,
-                backgroundColor: pressed ? tokens.colors.surfaceAlt : "transparent",
+                backgroundColor: pressed ? tokens.colors.brandTint : "transparent",
                 gap: tokens.spacing.xs,
               },
             ]}
@@ -110,18 +118,21 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    borderBottomWidth: 1,
-    paddingVertical: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 8,
   },
   titleBlock: {
     flex: 1,
     justifyContent: "center",
+    gap: 2,
   },
   iconHitArea: {
+    flexShrink: 0,
     alignItems: "center",
     justifyContent: "center",
   },
   textHitArea: {
+    flexShrink: 0,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",

@@ -102,7 +102,7 @@ export function getRequiredPunchOutIso({
 }
 
 export function calculateSessionMetrics({
-  date,
+  date: _date,
   punchIn,
   punchOut,
   breaks,
@@ -116,15 +116,11 @@ export function calculateSessionMetrics({
   settings: Settings;
   isHalfDay?: boolean;
 }): SessionCalculation {
-  const workStart = toDateTimeOnDate(date, settings.workStartTime);
-  const workEnd = toDateTimeOnDate(date, settings.workEndTime);
   const actualIn = parseLocalDateTime(punchIn);
   const actualOut = parseLocalDateTime(punchOut);
-  const effectiveStart = new Date(Math.max(actualIn.getTime(), workStart.getTime()));
-  const effectiveEnd = new Date(Math.min(actualOut.getTime(), workEnd.getTime()));
 
-  const grossDurationSec = effectiveEnd > effectiveStart
-    ? Math.floor((effectiveEnd.getTime() - effectiveStart.getTime()) / 1000)
+  const grossDurationSec = actualOut > actualIn
+    ? Math.floor((actualOut.getTime() - actualIn.getTime()) / 1000)
     : 0;
   const breakDurationSec = calculateBreakDurationSec(breaks, punchOut);
   const workingHoursSec = Math.max(0, grossDurationSec - breakDurationSec);

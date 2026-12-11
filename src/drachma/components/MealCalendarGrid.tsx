@@ -67,7 +67,12 @@ const MealCalendarDayCell = memo(function MealCalendarDayCell({
     return (
       <View style={styles.gridCell}>
         <View style={styles.cellInner}>
-          <View style={[styles.dayCircle, { width: tokens.sizes.calendarDayCircle, height: tokens.sizes.calendarDayCircle }]}>
+          <View
+            style={[
+              styles.dayCircle,
+              { width: tokens.sizes.calendarDayCircle, height: tokens.sizes.calendarDayCircle },
+            ]}
+          >
             <Text
               style={[
                 tokens.typography.secondaryMedium,
@@ -79,6 +84,8 @@ const MealCalendarDayCell = memo(function MealCalendarDayCell({
               {cell.day}
             </Text>
           </View>
+          <View style={styles.dotsRow} />
+          <View style={styles.amountSlot} />
         </View>
       </View>
     );
@@ -119,7 +126,6 @@ const MealCalendarDayCell = memo(function MealCalendarDayCell({
         style={({ pressed }) => [
           styles.cellInner,
           {
-            minHeight: tokens.sizes.touchMin,
             borderRadius: tokens.radius.control,
             backgroundColor: pressed ? tokens.colors.surfaceAlt : "transparent",
           },
@@ -132,7 +138,11 @@ const MealCalendarDayCell = memo(function MealCalendarDayCell({
               width: tokens.sizes.calendarDayCircle,
               height: tokens.sizes.calendarDayCircle,
               borderRadius: tokens.radius.pill,
-              backgroundColor: selected ? tokens.colors.brand : "transparent",
+              backgroundColor: selected
+                ? tokens.colors.brand
+                : isToday
+                  ? tokens.colors.brandTint
+                  : "transparent",
               borderWidth: isToday && !selected ? 1.5 : 0,
               borderColor: isToday && !selected ? tokens.colors.brand : "transparent",
             },
@@ -140,7 +150,7 @@ const MealCalendarDayCell = memo(function MealCalendarDayCell({
         >
           <Text
             style={[
-              tokens.typography.secondaryMedium,
+              selected || isToday ? tokens.typography.secondaryStrong : tokens.typography.secondaryMedium,
               tokens.tabularNums,
               {
                 color: selected
@@ -155,7 +165,7 @@ const MealCalendarDayCell = memo(function MealCalendarDayCell({
           </Text>
         </View>
 
-        <View style={[styles.dotsRow, { gap: tokens.spacing.xs, marginTop: 2 }]}>
+        <View style={styles.dotsRow}>
           {dots.slice(0, 3).map((dot) => (
             <View
               key={dot.key}
@@ -169,18 +179,26 @@ const MealCalendarDayCell = memo(function MealCalendarDayCell({
           ))}
         </View>
 
-        {amountLabel ? (
-          <Text
-            numberOfLines={1}
-            style={[
-              tokens.typography.micro,
-              tokens.tabularNums,
-              { color: hasUnpaid ? tokens.colors.accentAmber : tokens.colors.inkMuted },
-            ]}
-          >
-            {amountLabel}
-          </Text>
-        ) : null}
+        <View style={styles.amountSlot}>
+          {amountLabel ? (
+            <Text
+              numberOfLines={1}
+              style={[
+                tokens.typography.micro,
+                tokens.tabularNums,
+                {
+                  color: hasUnpaid
+                    ? tokens.colors.accentAmber
+                    : selected
+                      ? tokens.colors.ink
+                      : tokens.colors.inkMuted,
+                },
+              ]}
+            >
+              {amountLabel}
+            </Text>
+          ) : null}
+        </View>
       </Pressable>
     </View>
   );
@@ -255,6 +273,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     height: 24,
     alignItems: "center",
+    marginBottom: 2,
   },
   weekCell: {
     width: "14.2857%",
@@ -267,24 +286,33 @@ const styles = StyleSheet.create({
   },
   gridCell: {
     width: "14.2857%",
-    paddingVertical: 2,
+    paddingVertical: 1,
   },
   cellInner: {
     alignItems: "center",
     justifyContent: "flex-start",
-    paddingVertical: 2,
+    paddingVertical: 4,
+    minHeight: 56,
   },
   dayCircle: {
     alignItems: "center",
     justifyContent: "center",
   },
   outOfMonthText: {
-    opacity: 0.6,
+    opacity: 0.35,
   },
   dotsRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 6,
+    height: 6,
+    gap: 3,
+    marginTop: 3,
+  },
+  amountSlot: {
+    height: 14,
+    justifyContent: "center",
+    alignItems: "center",
+    marginTop: 1,
   },
 });

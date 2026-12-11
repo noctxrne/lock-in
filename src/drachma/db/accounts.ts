@@ -175,7 +175,7 @@ export async function signInAccount(params: {
     throw new Error("No local account found for that email. Create a new account instead.");
   }
   const expected = hashPassword(email, params.password);
-  if (row.password_hash !== expected && row.password_hash !== hashPassword(email, "")) {
+  if (row.password_hash !== expected) {
     throw new Error("Incorrect password for this account.");
   }
 
@@ -469,19 +469,23 @@ export async function syncAccountData(accountId: string): Promise<SyncExecutionR
 
     let serverTime = timestamp;
     let remoteChanges: RemoteSyncChange[] = [];
-    try {
-      const data = (await response.json()) as {
-        serverTime?: string;
-        changes?: RemoteSyncChange[];
-      };
+    const rawBody = await response.text();
+    if (rawBody.trim().length > 0) {
+      let data: { serverTime?: string; changes?: RemoteSyncChange[] };
+      try {
+        data = JSON.parse(rawBody) as {
+          serverTime?: string;
+          changes?: RemoteSyncChange[];
+        };
+      } catch {
+        throw new Error("Sync endpoint returned invalid JSON.");
+      }
       if (data.serverTime) {
         serverTime = data.serverTime;
       }
       if (Array.isArray(data.changes)) {
         remoteChanges = data.changes;
       }
-    } catch {
-      // Allow endpoints returning empty 200/204 body
     }
 
     await withTransaction(async (tx) => {

@@ -42,7 +42,10 @@ export function validateSession(payload: {
   for (let index = 1; index < sortedBreaks.length; index += 1) {
     const previous = sortedBreaks[index - 1];
     const current = sortedBreaks[index];
-    if (previous.end && parseLocalDateTime(previous.end) > parseLocalDateTime(current.start)) {
+    if (!previous.end) {
+      return "An active break cannot be followed by another break.";
+    }
+    if (parseLocalDateTime(previous.end) > parseLocalDateTime(current.start)) {
       return "Breaks cannot overlap.";
     }
   }

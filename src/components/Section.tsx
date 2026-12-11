@@ -21,7 +21,7 @@ export function Section({
   return (
     <View style={[styles.wrapper, { gap: tokens.spacing.sm }]}>
       {eyebrow || title ? (
-        <View style={styles.headerRow}>
+        <View style={[styles.headerRow, { paddingHorizontal: tokens.spacing.xs }]}>
           {eyebrow ? (
             <Text
               numberOfLines={1}
@@ -50,7 +50,11 @@ export function Section({
                 styles.actionBtn,
                 {
                   minHeight: tokens.sizes.touchMin,
-                  opacity: pressed ? 0.65 : 1,
+                  paddingHorizontal: tokens.spacing.sm,
+                  marginRight: -tokens.spacing.sm,
+                  borderRadius: tokens.radius.control,
+                  backgroundColor: pressed ? tokens.colors.brandTint : "transparent",
+                  opacity: pressed ? 0.8 : 1,
                 },
               ]}
             >
@@ -98,10 +102,11 @@ const styles = StyleSheet.create({
   },
   actionBtn: {
     justifyContent: "center",
-    alignItems: "flex-end",
+    alignItems: "center",
+    marginVertical: -10,
   },
   card: {
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
   },
 });

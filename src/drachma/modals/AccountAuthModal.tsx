@@ -23,10 +23,10 @@ export function AccountAuthModal({
   activeAccount: DrachmaAccount | null;
   defaultCurrency: CurrencyCode;
   onClose: () => void;
-  onCreateAccount: (params: { name: string; email: string; password: string; currencyCode?: CurrencyCode }) => Promise<void>;
-  onSignIn: (params: { email: string; password: string }) => Promise<void>;
-  onSwitchAccount: (accountId: string) => Promise<void>;
-  onUpdateSyncConfig: (endpoint: string | null, token?: string | null) => Promise<void>;
+  onCreateAccount: (params: { name: string; email: string; password: string; currencyCode?: CurrencyCode }) => Promise<boolean | void>;
+  onSignIn: (params: { email: string; password: string }) => Promise<boolean | void>;
+  onSwitchAccount: (accountId: string) => Promise<boolean | void>;
+  onUpdateSyncConfig: (endpoint: string | null, token?: string | null) => Promise<boolean | void>;
 }) {
   const tokens = useThemeTokens();
   const [tab, setTab] = useState<"Switch" | "Create" | "Sign in" | "Sync URL">(
@@ -59,13 +59,17 @@ export function AccountAuthModal({
     setError(null);
     setSubmitting(true);
     try {
-      await onCreateAccount({
+      const ok = await onCreateAccount({
         name: name.trim(),
         email: email.trim(),
         password,
         currencyCode: defaultCurrency,
       });
-      onClose();
+      if (ok !== false) {
+        onClose();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create account.");
     } finally {
       setSubmitting(false);
     }
@@ -79,8 +83,12 @@ export function AccountAuthModal({
     setError(null);
     setSubmitting(true);
     try {
-      await onSignIn({ email: email.trim(), password });
-      onClose();
+      const ok = await onSignIn({ email: email.trim(), password });
+      if (ok !== false) {
+        onClose();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not sign in.");
     } finally {
       setSubmitting(false);
     }
@@ -90,8 +98,28 @@ export function AccountAuthModal({
     setError(null);
     setSubmitting(true);
     try {
-      await onUpdateSyncConfig(syncUrl.trim() || null, syncToken.trim() || null);
-      onClose();
+      const ok = await onUpdateSyncConfig(syncUrl.trim() || null, syncToken.trim() || null);
+      if (ok !== false) {
+        onClose();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save sync settings.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSwitch = async (accountId: string) => {
+    if (submitting) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      const ok = await onSwitchAccount(accountId);
+      if (ok !== false) {
+        onClose();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not switch account.");
     } finally {
       setSubmitting(false);
     }
@@ -140,7 +168,7 @@ export function AccountAuthModal({
                 showDivider={index < accounts.length - 1}
                 dividerInset={tokens.spacing.lg}
                 onPress={() => {
-                  void onSwitchAccount(acct.id).then(onClose);
+                  void handleSwitch(acct.id);
                 }}
               />
             ))}
@@ -150,6 +178,7 @@ export function AccountAuthModal({
         {tab === "Create" ? (
           <View style={{ gap: tokens.spacing.sm }}>
             <TextInput
+              accessibilityLabel="Display name"
               value={name}
               onChangeText={setName}
               placeholder="Display name"
@@ -161,6 +190,7 @@ export function AccountAuthModal({
               ]}
             />
             <TextInput
+              accessibilityLabel="Email address"
               value={email}
               onChangeText={setEmail}
               autoCapitalize="none"
@@ -174,6 +204,7 @@ export function AccountAuthModal({
               ]}
             />
             <TextInput
+              accessibilityLabel="Password"
               value={password}
               onChangeText={setPassword}
               secureTextEntry
@@ -198,6 +229,7 @@ export function AccountAuthModal({
         {tab === "Sign in" ? (
           <View style={{ gap: tokens.spacing.sm }}>
             <TextInput
+              accessibilityLabel="Account email"
               value={email}
               onChangeText={setEmail}
               autoCapitalize="none"
@@ -211,6 +243,7 @@ export function AccountAuthModal({
               ]}
             />
             <TextInput
+              accessibilityLabel="Account password"
               value={password}
               onChangeText={setPassword}
               secureTextEntry
@@ -238,6 +271,7 @@ export function AccountAuthModal({
               Connect a Supabase Edge Function or REST sync endpoint (see docs/drachma-sync.md). Leave blank for offline-first local mode.
             </Text>
             <TextInput
+              accessibilityLabel="Sync endpoint URL"
               value={syncUrl}
               onChangeText={setSyncUrl}
               autoCapitalize="none"
@@ -251,6 +285,7 @@ export function AccountAuthModal({
               ]}
             />
             <TextInput
+              accessibilityLabel="Sync bearer token"
               value={syncToken}
               onChangeText={setSyncToken}
               autoCapitalize="none"

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
 import { Button } from "@/components/Button";
 import { EmptyState } from "@/components/EmptyState";
@@ -71,6 +71,16 @@ export function DrachmaMealsScreen() {
     [effectiveSelectedDate, state.mealDaySummaries],
   );
 
+  if (!state.ready && !state.account) {
+    return (
+      <Screen title="Meals" scroll={false}>
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+          <ActivityIndicator size="large" color={tokens.colors.brand} />
+        </View>
+      </Screen>
+    );
+  }
+
   if (!state.account) {
     return (
       <Screen title="Meals" scroll={false}>
@@ -120,11 +130,13 @@ export function DrachmaMealsScreen() {
               backgroundColor: tokens.colors.surface,
               borderColor: tokens.colors.line,
               borderRadius: tokens.radius.card,
+              padding: tokens.spacing.lg,
+              gap: tokens.spacing.md,
             },
           ]}
         >
           <View style={styles.heroTopRow}>
-            <View style={{ flex: 1, gap: 2 }}>
+            <View style={{ flex: 1, gap: tokens.spacing.xs }}>
               <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>
                 THIS MONTH MEALS
               </Text>
@@ -132,12 +144,12 @@ export function DrachmaMealsScreen() {
                 {formatCurrency(monthStats.totalAmount, currencyCode)}
               </Text>
               <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: tokens.colors.inkMuted }]}>
-                {monthStats.totalCount} meals across {monthStats.activeDays}{" "}
-                {monthStats.activeDays === 1 ? "day" : "days"}
+                {monthStats.totalCount} {monthStats.totalCount === 1 ? "meal" : "meals"} across{" "}
+                {monthStats.activeDays} {monthStats.activeDays === 1 ? "day" : "days"}
               </Text>
             </View>
 
-            <View style={{ alignItems: "flex-end", gap: 4 }}>
+            <View style={styles.heroStatusCol}>
               <Tag
                 label={
                   state.allUnpaidSummary.totalAmount > 0
@@ -155,7 +167,17 @@ export function DrachmaMealsScreen() {
             </View>
           </View>
 
-          <View style={[styles.heroActions, { gap: tokens.spacing.sm }]}>
+          <View
+            style={[
+              styles.heroActions,
+              {
+                gap: tokens.spacing.sm,
+                paddingTop: tokens.spacing.md,
+                borderTopWidth: StyleSheet.hairlineWidth,
+                borderTopColor: tokens.colors.line,
+              },
+            ]}
+          >
             <Button
               label="Bulk mark"
               variant="secondary"
@@ -198,18 +220,45 @@ export function DrachmaMealsScreen() {
           />
 
           {/* Compact Legend */}
-          <View style={[styles.legendRow, { gap: tokens.spacing.md }]}>
+          <View style={[styles.legendRow, { gap: tokens.spacing.lg }]}>
             <View style={styles.legendItem}>
-              <View style={[styles.dot, { backgroundColor: tokens.colors.brand }]} />
-              <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>Settled</Text>
+              <View
+                style={[
+                  styles.dot,
+                  {
+                    width: tokens.sizes.badgeDot,
+                    height: tokens.sizes.badgeDot,
+                    backgroundColor: tokens.colors.brand,
+                  },
+                ]}
+              />
+              <Text style={[tokens.typography.micro, { color: tokens.colors.inkMuted }]}>Settled</Text>
             </View>
             <View style={styles.legendItem}>
-              <View style={[styles.dot, { backgroundColor: tokens.colors.accentAmber }]} />
-              <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>Unpaid</Text>
+              <View
+                style={[
+                  styles.dot,
+                  {
+                    width: tokens.sizes.badgeDot,
+                    height: tokens.sizes.badgeDot,
+                    backgroundColor: tokens.colors.accentAmber,
+                  },
+                ]}
+              />
+              <Text style={[tokens.typography.micro, { color: tokens.colors.inkMuted }]}>Unpaid</Text>
             </View>
             <View style={styles.legendItem}>
-              <View style={[styles.dot, { backgroundColor: tokens.colors.accentBlue }]} />
-              <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>Note</Text>
+              <View
+                style={[
+                  styles.dot,
+                  {
+                    width: tokens.sizes.badgeDot,
+                    height: tokens.sizes.badgeDot,
+                    backgroundColor: tokens.colors.accentBlue,
+                  },
+                ]}
+              />
+              <Text style={[tokens.typography.micro, { color: tokens.colors.inkMuted }]}>Note</Text>
             </View>
           </View>
         </View>
@@ -223,13 +272,15 @@ export function DrachmaMealsScreen() {
         >
           <View style={{ padding: tokens.spacing.lg, gap: tokens.spacing.md }}>
             <View style={styles.dayHeaderRow}>
-              <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: tokens.colors.inkMuted }]}>
+              <Text style={[tokens.typography.secondaryMedium, tokens.tabularNums, { color: tokens.colors.inkMuted, flex: 1 }]}>
                 {selectedDaySummary && selectedDaySummary.totalCount > 0
                   ? `${selectedDaySummary.totalCount} ${selectedDaySummary.totalCount === 1 ? "meal" : "meals"} · ${formatCurrency(selectedDaySummary.totalAmount, currencyCode)}`
                   : "No meals logged for this day"}
               </Text>
               {selectedDaySummary && selectedDaySummary.settledAmount > 0 && selectedDaySummary.unpaidAmount === 0 ? (
                 <Tag label="Settled" tone="brand" />
+              ) : selectedDaySummary && selectedDaySummary.unpaidAmount > 0 ? (
+                <Tag label={`Unpaid ${formatCurrency(selectedDaySummary.unpaidAmount, currencyCode)}`} tone="amber" />
               ) : null}
             </View>
 
@@ -237,11 +288,13 @@ export function DrachmaMealsScreen() {
               <Pressable
                 accessibilityRole="button"
                 onPress={() => setNoteModalVisible(true)}
-                style={[
+                style={({ pressed }) => [
                   styles.noteBox,
                   {
                     backgroundColor: tokens.colors.blueTint,
+                    borderColor: tokens.colors.line,
                     borderRadius: tokens.radius.control,
+                    opacity: pressed ? 0.8 : 1,
                   },
                 ]}
               >
@@ -249,6 +302,7 @@ export function DrachmaMealsScreen() {
                 <Text style={[tokens.typography.secondary, { color: tokens.colors.ink, flex: 1 }]}>
                   {selectedDaySummary.note.note}
                 </Text>
+                <AppIcon name="pencil-outline" size="inline" color={tokens.colors.inkMuted} />
               </Pressable>
             ) : null}
 
@@ -267,6 +321,7 @@ export function DrachmaMealsScreen() {
                   const log = selectedDaySummary?.logs.find((item) => item.template_id === tpl.id);
                   const qty = log?.quantity ?? 0;
                   const isSettled = log?.is_settled === 1;
+                  const unitPrice = log ? log.unit_price : tpl.price;
 
                   return (
                     <View
@@ -275,7 +330,7 @@ export function DrachmaMealsScreen() {
                         styles.mealRow,
                         {
                           borderColor: qty > 0 ? tokens.colors.brand : tokens.colors.line,
-                          backgroundColor: qty > 0 ? tokens.colors.brandTint : tokens.colors.bg,
+                          backgroundColor: qty > 0 ? tokens.colors.brandTint : tokens.colors.surface,
                           borderRadius: tokens.radius.control,
                         },
                       ]}
@@ -284,19 +339,21 @@ export function DrachmaMealsScreen() {
                         accessibilityRole="button"
                         accessibilityLabel={`Toggle ${tpl.name} on ${effectiveSelectedDate}`}
                         onPress={() => void actions.toggleMeal(effectiveSelectedDate, tpl)}
-                        style={styles.mealMainPress}
+                        style={({ pressed }) => [styles.mealMainPress, { opacity: pressed ? 0.7 : 1 }]}
                       >
                         <AppIcon
                           name={qty > 0 ? "check-circle" : "circle-outline"}
                           size="inline"
                           color={qty > 0 ? tokens.colors.brand : tokens.colors.inkMuted}
                         />
-                        <View style={{ flex: 1 }}>
+                        <View style={{ flex: 1, gap: 1 }}>
                           <Text style={[tokens.typography.bodyMedium, { color: tokens.colors.ink }]}>
                             {tpl.name}
                           </Text>
                           <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: tokens.colors.inkMuted }]}>
-                            {formatCurrency(log ? log.unit_price : tpl.price, currencyCode)}
+                            {qty > 1
+                              ? `${formatCurrency(unitPrice, currencyCode)} × ${qty} = ${formatCurrency(unitPrice * qty, currencyCode)}`
+                              : formatCurrency(unitPrice, currencyCode)}
                             {isSettled ? " · Settled" : ""}
                           </Text>
                         </View>
@@ -308,36 +365,55 @@ export function DrachmaMealsScreen() {
                             accessibilityRole="button"
                             accessibilityLabel={`Decrease ${tpl.name}`}
                             disabled={isSettled}
+                            hitSlop={tokens.spacing.xs}
                             onPress={() =>
                               void actions.setMealQuantity(effectiveSelectedDate, tpl, qty - 1)
                             }
-                            style={[
+                            style={({ pressed }) => [
                               styles.stepBtn,
                               {
+                                width: tokens.sizes.stepperButton,
+                                height: tokens.sizes.stepperButton,
+                                borderRadius: tokens.radius.control,
                                 borderColor: tokens.colors.lineStrong,
-                                backgroundColor: tokens.colors.surface,
+                                backgroundColor:
+                                  pressed && !isSettled ? tokens.colors.surfaceAlt : tokens.colors.surface,
                                 opacity: isSettled ? 0.4 : 1,
+                                transform: pressed && !isSettled ? [{ scale: 0.94 }] : undefined,
                               },
                             ]}
                           >
                             <AppIcon name="minus" size="inline" color={tokens.colors.ink} />
                           </Pressable>
-                          <Text style={[tokens.typography.secondaryStrong, tokens.tabularNums, styles.qtyText, { color: tokens.colors.ink }]}>
+                          <Text
+                            style={[
+                              tokens.typography.secondaryStrong,
+                              tokens.tabularNums,
+                              styles.qtyText,
+                              { color: tokens.colors.ink },
+                            ]}
+                          >
                             {qty}
                           </Text>
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel={`Increase ${tpl.name}`}
                             disabled={isSettled}
+                            hitSlop={tokens.spacing.xs}
                             onPress={() =>
                               void actions.setMealQuantity(effectiveSelectedDate, tpl, qty + 1)
                             }
-                            style={[
+                            style={({ pressed }) => [
                               styles.stepBtn,
                               {
+                                width: tokens.sizes.stepperButton,
+                                height: tokens.sizes.stepperButton,
+                                borderRadius: tokens.radius.control,
                                 borderColor: tokens.colors.lineStrong,
-                                backgroundColor: tokens.colors.surface,
+                                backgroundColor:
+                                  pressed && !isSettled ? tokens.colors.surfaceAlt : tokens.colors.surface,
                                 opacity: isSettled ? 0.4 : 1,
+                                transform: pressed && !isSettled ? [{ scale: 0.94 }] : undefined,
                               },
                             ]}
                           >
@@ -417,14 +493,17 @@ export function DrachmaMealsScreen() {
 const styles = StyleSheet.create({
   heroCard: {
     borderWidth: 1,
-    padding: 16,
-    gap: 14,
   },
   heroTopRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-start",
     gap: 12,
+  },
+  heroStatusCol: {
+    alignItems: "flex-end",
+    flexShrink: 0,
+    gap: 4,
   },
   heroActions: {
     flexDirection: "row",
@@ -440,18 +519,18 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   dot: {
-    width: 8,
-    height: 8,
     borderRadius: 999,
   },
   dayHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 8,
   },
   noteBox: {
     flexDirection: "row",
     alignItems: "center",
+    borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 8,
@@ -460,31 +539,29 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
-    paddingHorizontal: 10,
-    minHeight: 54,
+    paddingHorizontal: 12,
+    minHeight: 58,
+    gap: 8,
   },
   mealMainPress: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    paddingVertical: 8,
+    paddingVertical: 10,
   },
   stepperGroup: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 4,
   },
   stepBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
   qtyText: {
-    minWidth: 18,
+    minWidth: 24,
     textAlign: "center",
   },
 });

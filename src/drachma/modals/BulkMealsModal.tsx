@@ -35,7 +35,7 @@ export function BulkMealsModal({
     templates: MealTemplate[];
     mode: "mark" | "clear";
     weekdaysOnly: boolean;
-  }) => Promise<void>;
+  }) => Promise<boolean | void>;
 }) {
   const tokens = useThemeTokens();
   const activeTemplates = useMemo(() => templates.filter((t) => t.is_active === 1), [templates]);
@@ -51,7 +51,7 @@ export function BulkMealsModal({
   useEffect(() => {
     if (!visible) return;
     const today = getTodayDateKey();
-    const defaultStart = today.startsWith(monthKey) ? `${monthKey}-01` : `${monthKey}-01`;
+    const defaultStart = `${monthKey}-01`;
     const defaultEnd = today.startsWith(monthKey) ? today : `${monthKey}-07`;
     setStartDate(defaultStart);
     setEndDate(defaultEnd);
@@ -69,10 +69,11 @@ export function BulkMealsModal({
       setEndDate(`${monthKey}-${String(daysInMonth).padStart(2, "0")}`);
       return;
     }
-    const now = new Date();
-    const day = now.getDay();
-    const monday = new Date(now);
-    monday.setDate(now.getDate() - (day === 0 ? 6 : day - 1));
+    const today = getTodayDateKey();
+    const anchor = today.startsWith(monthKey) ? new Date() : new Date(y, m - 1, 1);
+    const day = anchor.getDay();
+    const monday = new Date(anchor);
+    monday.setDate(anchor.getDate() - (day === 0 ? 6 : day - 1));
     const sunday = new Date(monday);
     sunday.setDate(monday.getDate() + 6);
     const fmt = (d: Date) =>
@@ -103,14 +104,18 @@ export function BulkMealsModal({
     setError(null);
     setSubmitting(true);
     try {
-      await onConfirm({
+      const ok = await onConfirm({
         startDate,
         endDate,
         templates: chosen,
         mode: mode === "Mark" ? "mark" : "clear",
         weekdaysOnly,
       });
-      onClose();
+      if (ok !== false) {
+        onClose();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Bulk update failed.");
     } finally {
       setSubmitting(false);
     }
@@ -167,6 +172,7 @@ export function BulkMealsModal({
           <View style={styles.dateCol}>
             <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>START DATE</Text>
             <TextInput
+              accessibilityLabel="Start date"
               value={startDate}
               onChangeText={setStartDate}
               placeholder="YYYY-MM-DD"
@@ -178,6 +184,7 @@ export function BulkMealsModal({
                 {
                   color: tokens.colors.ink,
                   backgroundColor: tokens.colors.surfaceAlt,
+                  borderColor: tokens.colors.line,
                   borderRadius: tokens.radius.control,
                 },
               ]}
@@ -186,6 +193,7 @@ export function BulkMealsModal({
           <View style={styles.dateCol}>
             <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>END DATE</Text>
             <TextInput
+              accessibilityLabel="End date"
               value={endDate}
               onChangeText={setEndDate}
               placeholder="YYYY-MM-DD"
@@ -197,6 +205,7 @@ export function BulkMealsModal({
                 {
                   color: tokens.colors.ink,
                   backgroundColor: tokens.colors.surfaceAlt,
+                  borderColor: tokens.colors.line,
                   borderRadius: tokens.radius.control,
                 },
               ]}
@@ -222,7 +231,9 @@ export function BulkMealsModal({
         </View>
 
         <View style={{ gap: tokens.spacing.xs }}>
-          <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>MEALS</Text>
+          <Text style={[tokens.typography.label, tokens.tabularNums, { color: tokens.colors.inkMuted }]}>
+            {`MEALS · ${selectedIds.length} SELECTED`}
+          </Text>
           {activeTemplates.map((tpl) => {
             const selected = selectedIds.includes(tpl.id);
             return (
@@ -287,17 +298,22 @@ const styles = StyleSheet.create({
   },
   chip: {
     borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    justifyContent: "center",
+    alignItems: "center",
   },
   dateRow: {
     flexDirection: "row",
   },
   dateCol: {
     flex: 1,
+    minWidth: 0,
     gap: 4,
   },
   input: {
+    borderWidth: 1,
+    minWidth: 0,
     minHeight: 44,
     paddingHorizontal: 12,
   },

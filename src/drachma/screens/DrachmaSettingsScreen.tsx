@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
+import { AppIcon } from "@/components/AppIcon";
 import { Button } from "@/components/Button";
 import { ListRow } from "@/components/ListRow";
 import { Screen } from "@/components/Screen";
@@ -125,18 +126,22 @@ export function DrachmaSettingsScreen() {
       >
         {/* Account & Sync */}
         <Section eyebrow="Personal account & sync" card>
-          <View style={{ padding: tokens.spacing.lg, gap: tokens.spacing.md }}>
-            {account ? (
-              <>
+          {account ? (
+            <>
+              <View style={{ padding: tokens.spacing.lg, gap: tokens.spacing.md }}>
                 <View style={styles.accountRow}>
                   <View style={[styles.avatar, { backgroundColor: tokens.colors.brandTint }]}>
                     <Text style={[tokens.typography.heading, { color: tokens.colors.brand }]}>
                       {account.name.slice(0, 2).toUpperCase()}
                     </Text>
                   </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[tokens.typography.heading, { color: tokens.colors.ink }]}>{account.name}</Text>
-                    <Text style={[tokens.typography.secondary, { color: tokens.colors.inkMuted }]}>{account.email}</Text>
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <Text numberOfLines={1} style={[tokens.typography.heading, { color: tokens.colors.ink }]}>
+                      {account.name}
+                    </Text>
+                    <Text numberOfLines={1} style={[tokens.typography.secondary, { color: tokens.colors.inkMuted }]}>
+                      {account.email}
+                    </Text>
                   </View>
                   <Tag
                     label={state.pendingSyncCount > 0 ? `${state.pendingSyncCount} pending` : "Synced"}
@@ -145,14 +150,52 @@ export function DrachmaSettingsScreen() {
                   />
                 </View>
 
-                <Text style={[tokens.typography.secondary, { color: tokens.colors.inkMuted }]}>
-                  {account.sync_endpoint
-                    ? `Endpoint: ${account.sync_endpoint}`
-                    : "Offline-first SQLite mode (connect a sync URL anytime for remote sync)."}
-                  {account.last_synced_at
-                    ? `\nLast synced: ${new Date(account.last_synced_at).toLocaleString()}`
-                    : ""}
-                </Text>
+                <View
+                  style={[
+                    styles.syncMetaBox,
+                    {
+                      backgroundColor: tokens.colors.bg,
+                      borderRadius: tokens.radius.control,
+                      padding: tokens.spacing.md,
+                      gap: tokens.spacing.xs,
+                    },
+                  ]}
+                >
+                  <View style={styles.syncMetaRow}>
+                    <Text style={[tokens.typography.secondary, { color: tokens.colors.inkMuted }]}>Storage mode</Text>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        tokens.typography.secondaryMedium,
+                        { color: tokens.colors.ink, flexShrink: 1, textAlign: "right" },
+                      ]}
+                    >
+                      {account.sync_endpoint ? "Remote sync" : "Offline-first SQLite"}
+                    </Text>
+                  </View>
+                  {account.sync_endpoint ? (
+                    <View style={styles.syncMetaRow}>
+                      <Text style={[tokens.typography.secondary, { color: tokens.colors.inkMuted }]}>Endpoint</Text>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          tokens.typography.secondary,
+                          { color: tokens.colors.inkMuted, flex: 1, textAlign: "right" },
+                        ]}
+                      >
+                        {account.sync_endpoint}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {account.last_synced_at ? (
+                    <View style={styles.syncMetaRow}>
+                      <Text style={[tokens.typography.secondary, { color: tokens.colors.inkMuted }]}>Last synced</Text>
+                      <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: tokens.colors.ink }]}>
+                        {new Date(account.last_synced_at).toLocaleString()}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
 
                 <View style={[styles.rowGap, { gap: tokens.spacing.sm }]}>
                   <Button
@@ -173,32 +216,52 @@ export function DrachmaSettingsScreen() {
                     onPress={() => setAuthModalVisible(true)}
                   />
                 </View>
+              </View>
 
-                <Button
-                  label="Compact storage & cache"
-                  variant="secondary"
-                  size="compact"
-                  icon="broom"
-                  onPress={() => void actions.compactStorage()}
-                />
+              <View style={[styles.divider, { backgroundColor: tokens.colors.line }]} />
 
+              <ListRow
+                title="Compact storage & cache"
+                subtitle="Optimize local SQLite database"
+                leadingIcon="broom"
+                chevron
+                showDivider
+                dividerInset={tokens.spacing.lg}
+                onPress={() => void actions.compactStorage()}
+              />
+
+              <View style={{ paddingHorizontal: tokens.spacing.lg, paddingVertical: tokens.spacing.xs }}>
                 <Button
                   label="Sign out"
                   variant="dangerText"
                   size="compact"
                   icon="logout"
+                  fullWidth
                   onPress={() => void actions.signOutAccount()}
                 />
-              </>
-            ) : (
+              </View>
+            </>
+          ) : (
+            <View style={{ padding: tokens.spacing.lg, gap: tokens.spacing.md }}>
+              <View style={styles.signedOutHeader}>
+                <View style={[styles.avatar, { backgroundColor: tokens.colors.brandTint }]}>
+                  <AppIcon name="account-circle-outline" size="inline" color={tokens.colors.brand} />
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={[tokens.typography.heading, { color: tokens.colors.ink }]}>No account connected</Text>
+                  <Text style={[tokens.typography.secondary, { color: tokens.colors.inkMuted }]}>
+                    Sign in or create a local profile to track budgets and export reports.
+                  </Text>
+                </View>
+              </View>
               <Button
                 label="Sign in or create account"
                 variant="primary"
                 icon="account-circle-outline"
                 onPress={() => setAuthModalVisible(true)}
               />
-            )}
-          </View>
+            </View>
+          )}
         </Section>
 
         {account ? (
@@ -367,12 +430,27 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
   },
+  signedOutHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
   avatar: {
     width: 44,
     height: 44,
     borderRadius: 999,
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
+  },
+  syncMetaBox: {
+    width: "100%",
+  },
+  syncMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
   },
   rowGap: {
     flexDirection: "row",
@@ -383,6 +461,8 @@ const styles = StyleSheet.create({
   },
   currencyChip: {
     borderWidth: 1,
+    minHeight: 44,
+    justifyContent: "center",
     paddingHorizontal: 12,
     paddingVertical: 8,
   },

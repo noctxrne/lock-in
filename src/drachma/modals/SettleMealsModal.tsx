@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Alert, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { BottomSheet } from "@/components/BottomSheet";
 import { Button } from "@/components/Button";
 import { useThemeTokens } from "@/theme";
@@ -31,8 +31,8 @@ export function SettleMealsModal({
   currencyCode: CurrencyCode;
   settlements: MealSettlement[];
   onClose: () => void;
-  onSettle: (payload: { upToDate: string; note: string; alsoLogExpense: boolean }) => Promise<void>;
-  onUnsettle: (settlementId: string) => Promise<void>;
+  onSettle: (payload: { upToDate: string; note: string; alsoLogExpense: boolean }) => Promise<boolean | void>;
+  onUnsettle: (settlementId: string) => Promise<boolean | void>;
 }) {
   const tokens = useThemeTokens();
   const [upToDate, setUpToDate] = useState(getTodayDateKey());
@@ -41,6 +41,7 @@ export function SettleMealsModal({
   const [preview, setPreview] = useState({ mealCount: 0, entryCount: 0, totalAmount: 0, earliestDate: null as string | null });
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [busySettlementId, setBusySettlementId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!visible) return;
@@ -51,7 +52,11 @@ export function SettleMealsModal({
   }, [initialDate, visible]);
 
   useEffect(() => {
-    if (!visible || !isValidDateKey(upToDate)) {
+    if (!visible) {
+      return;
+    }
+    if (!isValidDateKey(upToDate)) {
+      setPreview({ mealCount: 0, entryCount: 0, totalAmount: 0, earliestDate: null });
       return;
     }
     let cancelled = false;
@@ -77,11 +82,46 @@ export function SettleMealsModal({
     setError(null);
     setSubmitting(true);
     try {
-      await onSettle({ upToDate, note, alsoLogExpense });
-      onClose();
+      const ok = await onSettle({ upToDate, note, alsoLogExpense });
+      if (ok !== false) {
+        onClose();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not settle meals.");
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleUnsettle = (item: MealSettlement) => {
+    if (busySettlementId) return;
+    const runUndo = async () => {
+      setError(null);
+      setBusySettlementId(item.id);
+      try {
+        await onUnsettle(item.id);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not reverse settlement.");
+      } finally {
+        setBusySettlementId(null);
+      }
+    };
+
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      if (window.confirm(`Undo settlement of ${formatCurrency(item.amount, currencyCode)}?`)) {
+        void runUndo();
+      }
+      return;
+    }
+
+    Alert.alert(
+      "Undo settlement",
+      `Reverse settlement of ${formatCurrency(item.amount, currencyCode)} (${item.meal_count} meals)?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Undo", style: "destructive", onPress: () => void runUndo() },
+      ],
+    );
   };
 
   return (
@@ -101,6 +141,7 @@ export function SettleMealsModal({
         <View style={{ gap: 4 }}>
           <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>SETTLE UP TO DATE</Text>
           <TextInput
+            accessibilityLabel="Settle up to date"
             value={upToDate}
             onChangeText={setUpToDate}
             placeholder="YYYY-MM-DD"
@@ -112,6 +153,7 @@ export function SettleMealsModal({
               {
                 color: tokens.colors.ink,
                 backgroundColor: tokens.colors.surfaceAlt,
+                borderColor: tokens.colors.line,
                 borderRadius: tokens.radius.control,
               },
             ]}
@@ -122,15 +164,28 @@ export function SettleMealsModal({
           style={[
             styles.summaryCard,
             {
-              backgroundColor: tokens.colors.brandTint,
-              borderColor: tokens.colors.brand,
+              backgroundColor: preview.entryCount > 0 ? tokens.colors.brandTint : tokens.colors.surfaceAlt,
+              borderColor: preview.entryCount > 0 ? tokens.colors.brand : tokens.colors.line,
               borderRadius: tokens.radius.card,
             },
           ]}
         >
           <View style={styles.summaryTop}>
-            <Text style={[tokens.typography.label, { color: tokens.colors.brand }]}>UNPAID BALANCE</Text>
-            <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: tokens.colors.brand }]}>
+            <Text
+              style={[
+                tokens.typography.label,
+                { color: preview.entryCount > 0 ? tokens.colors.brand : tokens.colors.inkMuted },
+              ]}
+            >
+              UNPAID BALANCE
+            </Text>
+            <Text
+              style={[
+                tokens.typography.secondary,
+                tokens.tabularNums,
+                { color: preview.entryCount > 0 ? tokens.colors.brand : tokens.colors.inkMuted },
+              ]}
+            >
               {preview.mealCount} {preview.mealCount === 1 ? "meal" : "meals"}
             </Text>
           </View>
@@ -151,6 +206,7 @@ export function SettleMealsModal({
         <View style={{ gap: 4 }}>
           <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>PAYMENT NOTE (OPTIONAL)</Text>
           <TextInput
+            accessibilityLabel="Payment note"
             value={note}
             onChangeText={setNote}
             placeholder="e.g. Paid via UPI"
@@ -161,6 +217,7 @@ export function SettleMealsModal({
               {
                 color: tokens.colors.ink,
                 backgroundColor: tokens.colors.surfaceAlt,
+                borderColor: tokens.colors.line,
                 borderRadius: tokens.radius.control,
               },
             ]}
@@ -230,7 +287,8 @@ export function SettleMealsModal({
                   label="Undo"
                   variant="dangerText"
                   size="compact"
-                  onPress={() => void onUnsettle(item.id)}
+                  disabled={busySettlementId === item.id}
+                  onPress={() => handleUnsettle(item)}
                 />
               </View>
             ))}
@@ -243,6 +301,7 @@ export function SettleMealsModal({
 
 const styles = StyleSheet.create({
   input: {
+    borderWidth: 1,
     minHeight: 44,
     paddingHorizontal: 12,
   },

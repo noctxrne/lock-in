@@ -43,7 +43,20 @@ export function Button({
       : tokens.sizes.buttonSecondaryHeight;
 
   const borderRadius =
-    isPrimary || isSecondary ? tokens.radius.card : tokens.radius.control;
+    isPrimary || isSecondary
+      ? size === "compact"
+        ? tokens.radius.control
+        : tokens.radius.card
+      : tokens.radius.control;
+
+  const horizontalPadding =
+    isGhost || isDangerText
+      ? size === "compact"
+        ? tokens.spacing.sm
+        : tokens.spacing.md
+      : size === "compact"
+        ? tokens.spacing.md
+        : tokens.spacing.lg;
 
   const textColor = isPrimary
     ? tokens.colors.onBrand
@@ -65,18 +78,22 @@ export function Button({
         {
           minHeight: height,
           borderRadius,
-          paddingHorizontal: isGhost || isDangerText ? tokens.spacing.md : tokens.spacing.lg,
+          paddingHorizontal: horizontalPadding,
           backgroundColor: isPrimary
             ? tokens.colors.brand
-            : pressed
-              ? isDangerText
-                ? tokens.colors.dangerTint
-                : tokens.colors.surfaceAlt
-              : "transparent",
-          borderWidth: isSecondary ? 1.5 : 0,
+            : isSecondary
+              ? pressed
+                ? tokens.colors.surfaceAlt
+                : tokens.colors.surface
+              : pressed
+                ? isDangerText
+                  ? tokens.colors.dangerTint
+                  : tokens.colors.brandTint
+                : "transparent",
+          borderWidth: isSecondary ? 1 : 0,
           borderColor: isSecondary ? tokens.colors.lineStrong : "transparent",
-          opacity: disabled ? 0.45 : pressed && isPrimary ? 0.9 : 1,
-          transform: reducedMotion ? undefined : [{ scale: pressed && !disabled ? 0.98 : 1 }],
+          opacity: disabled ? 0.45 : pressed && isPrimary ? 0.88 : 1,
+          transform: reducedMotion ? undefined : [{ scale: pressed && !disabled ? 0.985 : 1 }],
         },
         fullWidth ? styles.fullWidth : null,
         flex ? styles.flex : null,

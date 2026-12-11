@@ -79,18 +79,26 @@ export function parseQuickExpenseInput(
     working = working.replace(hashMatch[0], " ");
   }
 
-  // Extract currency-prefixed or standalone numeric amount
-  const amountRegex = /(?:₹|\$|€|£|rs\.?|inr|usd|eur|gbp)?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?/i;
-  const amountMatch = working.match(amountRegex);
+  // Extract currency-prefixed or standalone numeric amount (supporting Western & Indian grouping).
+  // Prefer currency-prefixed amounts, otherwise the last numeric token so leading numbers in titles
+  // (e.g. "2026 tax 500") are preserved.
+  const amountRegex =
+    /(?:(₹|\$|€|£|\brs\.?|\binr|\busd|\beur|\bgbp)\s*|(?<!\w))(\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3}|\d+)(?:\.(\d{1,2}))?(?!\w)/gi;
+  const matches = [...working.matchAll(amountRegex)];
+  const chosenMatch =
+    matches.find((m) => Boolean(m[1])) ?? (matches.length > 0 ? matches[matches.length - 1] : null);
 
   let amount: number | null = null;
-  if (amountMatch) {
-    const integerPart = amountMatch[1].replace(/,/g, "");
-    const decimalPart = amountMatch[2] ? `.${amountMatch[2]}` : "";
+  if (chosenMatch && chosenMatch.index !== undefined) {
+    const integerPart = chosenMatch[2].replace(/,/g, "");
+    const decimalPart = chosenMatch[3] ? `.${chosenMatch[3]}` : "";
     const parsed = Number(`${integerPart}${decimalPart}`);
     if (Number.isFinite(parsed) && parsed > 0) {
       amount = parsed;
-      working = working.replace(amountMatch[0], " ");
+      working =
+        working.slice(0, chosenMatch.index) +
+        " " +
+        working.slice(chosenMatch.index + chosenMatch[0].length);
     }
   }
 

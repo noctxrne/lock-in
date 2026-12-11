@@ -141,6 +141,10 @@ export function computeMonthlyAnalyticsFromData(
   }
 
   for (const exp of expenses) {
+    // Meal settlement expenses mirror already-counted meal logs; exclude to prevent double-counting.
+    if (exp.category === "Meals" && /^meal settlement/i.test(exp.title.trim())) {
+      continue;
+    }
     expensesTotal += exp.amount;
     if (exp.emi_installment_id) {
       emiSyncedTotal += exp.amount;
@@ -257,6 +261,7 @@ export async function getYearlyReport(
          COALESCE(SUM(CASE WHEN emi_installment_id IS NOT NULL THEN amount ELSE 0 END), 0) as emiTotal
        FROM drachma_expenses
        WHERE account_id = ? AND date LIKE ?
+         AND NOT (category = 'Meals' AND lower(trim(title)) LIKE 'meal settlement%')
        GROUP BY substr(date, 1, 7)`,
       [accountId, `${year}-%`],
     ),
@@ -376,6 +381,25 @@ export async function importDrachmaBackupJson(
     throw new Error("This file is not a valid Drachma JSON backup.");
   }
 
+  for (const exp of parsed.expenses ?? []) {
+    if (!Number.isFinite(exp.amount) || exp.amount <= 0) {
+      throw new Error("Backup contains an expense with an invalid amount.");
+    }
+  }
+  for (const log of parsed.mealLogs ?? []) {
+    if (!Number.isFinite(log.unit_price) || log.unit_price < 0) {
+      throw new Error("Backup contains a meal log with an invalid price.");
+    }
+    if (!Number.isFinite(log.quantity ?? 1) || (log.quantity ?? 1) < 1) {
+      throw new Error("Backup contains a meal log with an invalid quantity.");
+    }
+  }
+  for (const tpl of parsed.mealTemplates ?? []) {
+    if (!Number.isFinite(tpl.price) || tpl.price < 0) {
+      throw new Error("Backup contains a meal template with an invalid price.");
+    }
+  }
+
   const timestamp = nowIso();
   let importedCount = 0;
 
@@ -392,161 +416,225 @@ export async function importDrachmaBackupJson(
     }
 
     for (const tpl of parsed.mealTemplates ?? []) {
+      const record: MealTemplate = {
+        ...tpl,
+        account_id: accountId,
+        sort_order: tpl.sort_order ?? 0,
+        is_active: tpl.is_active ?? 1,
+        created_at: tpl.created_at ?? timestamp,
+        updated_at: tpl.updated_at ?? timestamp,
+      };
       await tx.runAsync(
         `INSERT OR REPLACE INTO drachma_meal_templates
          (id, account_id, name, price, sort_order, is_active, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          tpl.id,
+          record.id,
           accountId,
-          tpl.name,
-          tpl.price,
-          tpl.sort_order ?? 0,
-          tpl.is_active ?? 1,
-          tpl.created_at ?? timestamp,
-          tpl.updated_at ?? timestamp,
+          record.name,
+          record.price,
+          record.sort_order,
+          record.is_active,
+          record.created_at,
+          record.updated_at,
         ],
       );
+      await enqueueSync(tx, accountId, "meal_template", record.id, "upsert", record);
       importedCount += 1;
     }
 
     for (const settle of parsed.mealSettlements ?? []) {
+      const record: MealSettlement = {
+        ...settle,
+        account_id: accountId,
+        note: settle.note ?? null,
+        settled_at: settle.settled_at ?? timestamp,
+      };
       await tx.runAsync(
         `INSERT OR REPLACE INTO drachma_meal_settlements
          (id, account_id, settled_up_to_date, amount, meal_count, note, settled_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [
-          settle.id,
+          record.id,
           accountId,
-          settle.settled_up_to_date,
-          settle.amount,
-          settle.meal_count,
-          settle.note ?? null,
-          settle.settled_at ?? timestamp,
+          record.settled_up_to_date,
+          record.amount,
+          record.meal_count,
+          record.note,
+          record.settled_at,
         ],
       );
+      await enqueueSync(tx, accountId, "meal_settlement", record.id, "upsert", record);
       importedCount += 1;
     }
 
     for (const log of parsed.mealLogs ?? []) {
+      const record: MealLog = {
+        ...log,
+        account_id: accountId,
+        quantity: log.quantity ?? 1,
+        is_settled: log.is_settled ?? 0,
+        settlement_id: log.settlement_id ?? null,
+        created_at: log.created_at ?? timestamp,
+        updated_at: log.updated_at ?? timestamp,
+      };
       await tx.runAsync(
         `INSERT OR REPLACE INTO drachma_meal_logs
          (id, account_id, date, template_id, template_name, unit_price, quantity, is_settled, settlement_id, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          log.id,
+          record.id,
           accountId,
-          log.date,
-          log.template_id,
-          log.template_name,
-          log.unit_price,
-          log.quantity ?? 1,
-          log.is_settled ?? 0,
-          log.settlement_id ?? null,
-          log.created_at ?? timestamp,
-          log.updated_at ?? timestamp,
+          record.date,
+          record.template_id,
+          record.template_name,
+          record.unit_price,
+          record.quantity,
+          record.is_settled,
+          record.settlement_id,
+          record.created_at,
+          record.updated_at,
         ],
       );
+      await enqueueSync(tx, accountId, "meal_log", record.id, "upsert", record);
       importedCount += 1;
     }
 
     for (const note of parsed.dayNotes ?? []) {
+      const record: DrachmaDayNote = {
+        ...note,
+        account_id: accountId,
+        created_at: note.created_at ?? timestamp,
+        updated_at: note.updated_at ?? timestamp,
+      };
       await tx.runAsync(
         `INSERT OR REPLACE INTO drachma_day_notes (id, account_id, date, note, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?)`,
-        [
-          note.id,
-          accountId,
-          note.date,
-          note.note,
-          note.created_at ?? timestamp,
-          note.updated_at ?? timestamp,
-        ],
+        [record.id, accountId, record.date, record.note, record.created_at, record.updated_at],
       );
+      await enqueueSync(tx, accountId, "meal_note", record.id, "upsert", record);
       importedCount += 1;
     }
 
     for (const exp of parsed.expenses ?? []) {
+      const record: ExpenseRecord = {
+        ...exp,
+        account_id: accountId,
+        note: exp.note ?? null,
+        receipt_uri: exp.receipt_uri ?? null,
+        emi_installment_id: exp.emi_installment_id ?? null,
+        created_at: exp.created_at ?? timestamp,
+        updated_at: exp.updated_at ?? timestamp,
+      };
       await tx.runAsync(
         `INSERT OR REPLACE INTO drachma_expenses
          (id, account_id, date, title, amount, category, note, receipt_uri, emi_installment_id, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          exp.id,
+          record.id,
           accountId,
-          exp.date,
-          exp.title,
-          exp.amount,
-          exp.category,
-          exp.note ?? null,
-          exp.receipt_uri ?? null,
-          exp.emi_installment_id ?? null,
-          exp.created_at ?? timestamp,
-          exp.updated_at ?? timestamp,
+          record.date,
+          record.title,
+          record.amount,
+          record.category,
+          record.note,
+          record.receipt_uri,
+          record.emi_installment_id,
+          record.created_at,
+          record.updated_at,
         ],
       );
+      await enqueueSync(tx, accountId, "expense", record.id, "upsert", record);
       importedCount += 1;
     }
 
     for (const plan of parsed.emiPlans ?? []) {
+      const record: EmiPlan = {
+        ...plan,
+        account_id: accountId,
+        lender: plan.lender ?? null,
+        due_day: plan.due_day ?? 5,
+        sync_to_expenses: plan.sync_to_expenses ?? 1,
+        is_archived: plan.is_archived ?? 0,
+        created_at: plan.created_at ?? timestamp,
+        updated_at: plan.updated_at ?? timestamp,
+      };
       await tx.runAsync(
         `INSERT OR REPLACE INTO drachma_emi_plans
          (id, account_id, title, lender, monthly_amount, total_installments, start_date, due_day, sync_to_expenses, is_archived, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          plan.id,
+          record.id,
           accountId,
-          plan.title,
-          plan.lender ?? null,
-          plan.monthly_amount,
-          plan.total_installments,
-          plan.start_date,
-          plan.due_day ?? 5,
-          plan.sync_to_expenses ?? 1,
-          plan.is_archived ?? 0,
-          plan.created_at ?? timestamp,
-          plan.updated_at ?? timestamp,
+          record.title,
+          record.lender,
+          record.monthly_amount,
+          record.total_installments,
+          record.start_date,
+          record.due_day,
+          record.sync_to_expenses,
+          record.is_archived,
+          record.created_at,
+          record.updated_at,
         ],
       );
+      await enqueueSync(tx, accountId, "emi_plan", record.id, "upsert", record);
       importedCount += 1;
     }
 
     for (const inst of parsed.emiInstallments ?? []) {
+      const record: EmiInstallment = {
+        ...inst,
+        account_id: accountId,
+        is_paid: inst.is_paid ?? 0,
+        paid_at: inst.paid_at ?? null,
+        synced_expense_id: inst.synced_expense_id ?? null,
+        created_at: inst.created_at ?? timestamp,
+        updated_at: inst.updated_at ?? timestamp,
+      };
       await tx.runAsync(
         `INSERT OR REPLACE INTO drachma_emi_installments
          (id, account_id, plan_id, installment_number, due_date, amount, is_paid, paid_at, synced_expense_id, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          inst.id,
+          record.id,
           accountId,
-          inst.plan_id,
-          inst.installment_number,
-          inst.due_date,
-          inst.amount,
-          inst.is_paid ?? 0,
-          inst.paid_at ?? null,
-          inst.synced_expense_id ?? null,
-          inst.created_at ?? timestamp,
-          inst.updated_at ?? timestamp,
+          record.plan_id,
+          record.installment_number,
+          record.due_date,
+          record.amount,
+          record.is_paid,
+          record.paid_at,
+          record.synced_expense_id,
+          record.created_at,
+          record.updated_at,
         ],
       );
+      await enqueueSync(tx, accountId, "emi_installment", record.id, "upsert", record);
       importedCount += 1;
     }
 
     for (const bdg of parsed.budgets ?? []) {
+      const record: CategoryBudget = {
+        ...bdg,
+        account_id: accountId,
+        created_at: bdg.created_at ?? timestamp,
+        updated_at: bdg.updated_at ?? timestamp,
+      };
       await tx.runAsync(
         `INSERT OR REPLACE INTO drachma_budgets (id, account_id, month_key, category, amount, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [
-          bdg.id,
+          record.id,
           accountId,
-          bdg.month_key,
-          bdg.category,
-          bdg.amount,
-          bdg.created_at ?? timestamp,
-          bdg.updated_at ?? timestamp,
+          record.month_key,
+          record.category,
+          record.amount,
+          record.created_at,
+          record.updated_at,
         ],
       );
+      await enqueueSync(tx, accountId, "budget", record.id, "upsert", record);
       importedCount += 1;
     }
   });

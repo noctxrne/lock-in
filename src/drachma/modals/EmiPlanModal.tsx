@@ -4,7 +4,7 @@ import { BottomSheet } from "@/components/BottomSheet";
 import { Button } from "@/components/Button";
 import { useThemeTokens } from "@/theme";
 import { getTodayDateKey } from "@/utils/formatters";
-import { getCurrencyMeta } from "../constants";
+import { formatCurrency, getCurrencyMeta } from "../constants";
 import { CurrencyCode } from "../types";
 
 function isValidDateKey(value: string): boolean {
@@ -32,7 +32,7 @@ export function EmiPlanModal({
     dueDay: number;
     initialPaidCount: number;
     syncToExpenses: boolean;
-  }) => Promise<void>;
+  }) => Promise<boolean | void>;
 }) {
   const tokens = useThemeTokens();
   const symbol = getCurrencyMeta(currencyCode).symbol;
@@ -89,7 +89,7 @@ export function EmiPlanModal({
     setError(null);
     setSubmitting(true);
     try {
-      await onCreate({
+      const ok = await onCreate({
         title: title.trim(),
         lender: lender.trim() || null,
         monthlyAmount,
@@ -99,11 +99,25 @@ export function EmiPlanModal({
         initialPaidCount,
         syncToExpenses,
       });
-      onClose();
+      if (ok !== false) {
+        onClose();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create EMI plan.");
     } finally {
       setSubmitting(false);
     }
   };
+
+  const monthlyPreview = Number(monthlyAmountText);
+  const totalPreview = Math.floor(Number(totalText));
+  const paidPreview = Math.max(0, Math.min(totalPreview || 0, Math.floor(Number(paidText) || 0)));
+  const hasPreview =
+    Number.isFinite(monthlyPreview) &&
+    monthlyPreview > 0 &&
+    Number.isFinite(totalPreview) &&
+    totalPreview >= 1 &&
+    totalPreview <= 360;
 
   return (
     <BottomSheet visible={visible} onClose={onClose}>
@@ -112,16 +126,17 @@ export function EmiPlanModal({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={{ gap: 2 }}>
-          <Text style={[tokens.typography.heading, { color: tokens.colors.ink }]}>Add EMI / loan plan</Text>
+        <View style={{ gap: 4 }}>
+          <Text style={[tokens.typography.title, { color: tokens.colors.ink }]}>Add EMI / loan plan</Text>
           <Text style={[tokens.typography.secondary, { color: tokens.colors.inkMuted }]}>
             Track monthly installments and optionally sync paid EMIs into Expenses.
           </Text>
         </View>
 
-        <View style={{ gap: 4 }}>
+        <View style={{ gap: 6 }}>
           <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>PLAN NAME</Text>
           <TextInput
+            accessibilityLabel="Plan name"
             value={title}
             onChangeText={setTitle}
             placeholder="e.g. Laptop EMI, Bike Loan"
@@ -132,6 +147,7 @@ export function EmiPlanModal({
               {
                 color: tokens.colors.ink,
                 backgroundColor: tokens.colors.surfaceAlt,
+                borderColor: tokens.colors.line,
                 borderRadius: tokens.radius.control,
               },
             ]}
@@ -139,11 +155,12 @@ export function EmiPlanModal({
         </View>
 
         <View style={[styles.row, { gap: tokens.spacing.sm }]}>
-          <View style={{ flex: 1, gap: 4 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
             <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>
               MONTHLY EMI ({symbol})
             </Text>
             <TextInput
+              accessibilityLabel="Monthly EMI amount"
               value={monthlyAmountText}
               onChangeText={setMonthlyAmountText}
               keyboardType="decimal-pad"
@@ -156,14 +173,16 @@ export function EmiPlanModal({
                 {
                   color: tokens.colors.ink,
                   backgroundColor: tokens.colors.surfaceAlt,
+                  borderColor: tokens.colors.line,
                   borderRadius: tokens.radius.control,
                 },
               ]}
             />
           </View>
-          <View style={{ flex: 1, gap: 4 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
             <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>LENDER (OPTIONAL)</Text>
             <TextInput
+              accessibilityLabel="Lender name"
               value={lender}
               onChangeText={setLender}
               placeholder="e.g. HDFC"
@@ -174,6 +193,7 @@ export function EmiPlanModal({
                 {
                   color: tokens.colors.ink,
                   backgroundColor: tokens.colors.surfaceAlt,
+                  borderColor: tokens.colors.line,
                   borderRadius: tokens.radius.control,
                 },
               ]}
@@ -182,9 +202,10 @@ export function EmiPlanModal({
         </View>
 
         <View style={[styles.row, { gap: tokens.spacing.sm }]}>
-          <View style={{ flex: 1, gap: 4 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
             <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>TOTAL MONTHS</Text>
             <TextInput
+              accessibilityLabel="Total months"
               value={totalText}
               onChangeText={setTotalText}
               keyboardType="number-pad"
@@ -197,14 +218,16 @@ export function EmiPlanModal({
                 {
                   color: tokens.colors.ink,
                   backgroundColor: tokens.colors.surfaceAlt,
+                  borderColor: tokens.colors.line,
                   borderRadius: tokens.radius.control,
                 },
               ]}
             />
           </View>
-          <View style={{ flex: 1, gap: 4 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
             <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>ALREADY PAID</Text>
             <TextInput
+              accessibilityLabel="Already paid months"
               value={paidText}
               onChangeText={setPaidText}
               keyboardType="number-pad"
@@ -217,6 +240,7 @@ export function EmiPlanModal({
                 {
                   color: tokens.colors.ink,
                   backgroundColor: tokens.colors.surfaceAlt,
+                  borderColor: tokens.colors.line,
                   borderRadius: tokens.radius.control,
                 },
               ]}
@@ -224,9 +248,30 @@ export function EmiPlanModal({
           </View>
         </View>
 
-        <View style={{ gap: 4 }}>
+        {hasPreview ? (
+          <View
+            style={[
+              styles.previewStrip,
+              {
+                backgroundColor: tokens.colors.brandTint,
+                borderColor: `${tokens.colors.brand}33`,
+                borderRadius: tokens.radius.control,
+              },
+            ]}
+          >
+            <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: tokens.colors.brand }]}>
+              Total {formatCurrency(monthlyPreview * totalPreview, currencyCode)}
+            </Text>
+            <Text style={[tokens.typography.secondaryStrong, tokens.tabularNums, { color: tokens.colors.brand }]}>
+              Remaining {formatCurrency(monthlyPreview * (totalPreview - paidPreview), currencyCode)}
+            </Text>
+          </View>
+        ) : null}
+
+        <View style={{ gap: 6 }}>
           <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>FIRST DUE DATE</Text>
           <TextInput
+            accessibilityLabel="First due date"
             value={startDate}
             onChangeText={setStartDate}
             placeholder="YYYY-MM-DD"
@@ -238,14 +283,24 @@ export function EmiPlanModal({
               {
                 color: tokens.colors.ink,
                 backgroundColor: tokens.colors.surfaceAlt,
+                borderColor: tokens.colors.line,
                 borderRadius: tokens.radius.control,
               },
             ]}
           />
         </View>
 
-        <View style={styles.switchRow}>
-          <View style={{ flex: 1 }}>
+        <View
+          style={[
+            styles.switchRow,
+            {
+              backgroundColor: tokens.colors.bg,
+              borderColor: tokens.colors.line,
+              borderRadius: tokens.radius.control,
+            },
+          ]}
+        >
+          <View style={{ flex: 1, gap: 2 }}>
             <Text style={[tokens.typography.bodyMedium, { color: tokens.colors.ink }]}>
               Sync paid installments to Expenses
             </Text>
@@ -264,7 +319,17 @@ export function EmiPlanModal({
         </View>
 
         {error ? (
-          <Text style={[tokens.typography.secondary, { color: tokens.colors.danger }]}>{error}</Text>
+          <View
+            style={[
+              styles.errorBanner,
+              {
+                backgroundColor: tokens.colors.dangerTint,
+                borderRadius: tokens.radius.control,
+              },
+            ]}
+          >
+            <Text style={[tokens.typography.secondary, { color: tokens.colors.danger }]}>{error}</Text>
+          </View>
         ) : null}
 
         <View style={[styles.row, { gap: tokens.spacing.sm }]}>
@@ -289,11 +354,26 @@ const styles = StyleSheet.create({
   },
   input: {
     minHeight: 44,
+    borderWidth: 1,
     paddingHorizontal: 12,
+  },
+  previewStrip: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   switchRow: {
     flexDirection: "row",
     alignItems: "center",
+    borderWidth: 1,
+    padding: 12,
     gap: 12,
+  },
+  errorBanner: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
 });

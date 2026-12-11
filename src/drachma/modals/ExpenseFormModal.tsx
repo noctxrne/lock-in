@@ -49,8 +49,8 @@ export function ExpenseFormModal({
     category: ExpenseCategory;
     note: string | null;
     receiptUri: string | null;
-  }) => Promise<void>;
-  onDelete?: (expenseId: string) => Promise<void>;
+  }) => Promise<boolean | void>;
+  onDelete?: (expenseId: string) => Promise<boolean | void>;
 }) {
   const tokens = useThemeTokens();
   const currencySymbol = getCurrencyMeta(currencyCode).symbol;
@@ -139,7 +139,7 @@ export function ExpenseFormModal({
     setError(null);
     setSubmitting(true);
     try {
-      await onSave({
+      const ok = await onSave({
         id: initialExpense?.id,
         date,
         title: title.trim(),
@@ -148,7 +148,27 @@ export function ExpenseFormModal({
         note: note.trim() || null,
         receiptUri,
       });
-      onClose();
+      if (ok !== false) {
+        onClose();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save expense.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!initialExpense || !onDelete || submitting) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      const ok = await onDelete(initialExpense.id);
+      if (ok !== false) {
+        onClose();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete expense.");
     } finally {
       setSubmitting(false);
     }
@@ -161,14 +181,15 @@ export function ExpenseFormModal({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <Text style={[tokens.typography.heading, { color: tokens.colors.ink }]}>
+        <Text style={[tokens.typography.title, { color: tokens.colors.ink }]}>
           {initialExpense ? "Edit expense" : "Log expense"}
         </Text>
 
         <View style={[styles.row, { gap: tokens.spacing.sm }]}>
-          <View style={{ flex: 2, gap: 4 }}>
+          <View style={{ flex: 2, gap: 6 }}>
             <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>TITLE</Text>
             <TextInput
+              accessibilityLabel="Expense title"
               value={title}
               onChangeText={setTitle}
               placeholder="e.g. Coffee, Groceries"
@@ -179,16 +200,18 @@ export function ExpenseFormModal({
                 {
                   color: tokens.colors.ink,
                   backgroundColor: tokens.colors.surfaceAlt,
+                  borderColor: tokens.colors.line,
                   borderRadius: tokens.radius.control,
                 },
               ]}
             />
           </View>
-          <View style={{ flex: 1, gap: 4 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
             <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>
               AMOUNT ({currencySymbol})
             </Text>
             <TextInput
+              accessibilityLabel="Expense amount"
               value={amountText}
               onChangeText={setAmountText}
               keyboardType="decimal-pad"
@@ -201,6 +224,7 @@ export function ExpenseFormModal({
                 {
                   color: tokens.colors.ink,
                   backgroundColor: tokens.colors.surfaceAlt,
+                  borderColor: tokens.colors.line,
                   borderRadius: tokens.radius.control,
                 },
               ]}
@@ -208,9 +232,22 @@ export function ExpenseFormModal({
           </View>
         </View>
 
-        <View style={{ gap: 4 }}>
-          <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>DATE</Text>
+        <View style={{ gap: 6 }}>
+          <View style={styles.labelRow}>
+            <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>DATE</Text>
+            {date !== getTodayDateKey() ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Set date to today"
+                onPress={() => setDate(getTodayDateKey())}
+                hitSlop={tokens.spacing.sm}
+              >
+                <Text style={[tokens.typography.micro, { color: tokens.colors.brand }]}>Use today</Text>
+              </Pressable>
+            ) : null}
+          </View>
           <TextInput
+            accessibilityLabel="Expense date"
             value={date}
             onChangeText={setDate}
             placeholder="YYYY-MM-DD"
@@ -222,6 +259,7 @@ export function ExpenseFormModal({
               {
                 color: tokens.colors.ink,
                 backgroundColor: tokens.colors.surfaceAlt,
+                borderColor: tokens.colors.line,
                 borderRadius: tokens.radius.control,
               },
             ]}
@@ -252,11 +290,11 @@ export function ExpenseFormModal({
                   <AppIcon
                     name={meta.icon}
                     size="inline"
-                    color={selected ? tokens.colors.brand : tokens.colors.inkMuted}
+                    color={selected ? tokens.colors.brand : meta.color}
                   />
                   <Text
                     style={[
-                      tokens.typography.label,
+                      tokens.typography.secondaryMedium,
                       { color: selected ? tokens.colors.brand : tokens.colors.ink },
                     ]}
                   >
@@ -268,9 +306,10 @@ export function ExpenseFormModal({
           </View>
         </View>
 
-        <View style={{ gap: 4 }}>
+        <View style={{ gap: 6 }}>
           <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>NOTE (OPTIONAL)</Text>
           <TextInput
+            accessibilityLabel="Expense note"
             value={note}
             onChangeText={setNote}
             placeholder="Add extra context..."
@@ -281,6 +320,7 @@ export function ExpenseFormModal({
               {
                 color: tokens.colors.ink,
                 backgroundColor: tokens.colors.surfaceAlt,
+                borderColor: tokens.colors.line,
                 borderRadius: tokens.radius.control,
               },
             ]}
@@ -329,7 +369,17 @@ export function ExpenseFormModal({
         </View>
 
         {error ? (
-          <Text style={[tokens.typography.secondary, { color: tokens.colors.danger }]}>{error}</Text>
+          <View
+            style={[
+              styles.errorBanner,
+              {
+                backgroundColor: tokens.colors.dangerTint,
+                borderRadius: tokens.radius.control,
+              },
+            ]}
+          >
+            <Text style={[tokens.typography.secondary, { color: tokens.colors.danger }]}>{error}</Text>
+          </View>
         ) : null}
 
         <View style={[styles.row, { gap: tokens.spacing.sm }]}>
@@ -350,9 +400,8 @@ export function ExpenseFormModal({
             variant="dangerText"
             size="compact"
             icon="trash-can-outline"
-            onPress={() => {
-              void onDelete(initialExpense.id).then(onClose);
-            }}
+            disabled={submitting}
+            onPress={() => void handleDelete()}
           />
         ) : null}
       </ScrollView>
@@ -364,8 +413,14 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
   },
+  labelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
   input: {
     minHeight: 44,
+    borderWidth: 1,
     paddingHorizontal: 12,
   },
   chipGrid: {
@@ -376,6 +431,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
+    minHeight: 44,
     paddingHorizontal: 10,
     paddingVertical: 7,
     gap: 6,
@@ -384,5 +440,9 @@ const styles = StyleSheet.create({
     width: "100%",
     height: 150,
     borderWidth: 1,
+  },
+  errorBanner: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
 });

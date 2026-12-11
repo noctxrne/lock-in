@@ -32,6 +32,7 @@ import {
 } from "@/utils/formatters";
 import { getLeaveTypeLabel, getLeaveTypeTone } from "@/utils/leaveUtils";
 import { calculateBreakDurationSec } from "@/utils/timeCalculations";
+import { validateSession } from "@/utils/validators";
 
 const WEEK_LETTERS = ["M", "T", "W", "T", "F", "S", "S"] as const;
 const CHART_MAX_HEIGHT = 24;
@@ -56,7 +57,7 @@ function getWeekDays(referenceDate: Date) {
 }
 
 export function PunchScreen() {
-  const { state, actions } = useAppContext();
+  const { state, actions, pushToast } = useAppContext();
   const tokens = useThemeTokens();
   const isFocused = useIsFocused();
   const isAppActive = useAppActive();
@@ -470,7 +471,9 @@ export function PunchScreen() {
                   ]}
                 >
                   {exceededBreakSec > 0
-                    ? `Break exceeded by ${formatCompactDuration(exceededBreakSec)}`
+                    ? breakDurationSec === 0 && lateArrivalSec > 0
+                      ? `Late arrival exceeded allowance by ${formatCompactDuration(exceededBreakSec)}`
+                      : `Break exceeded by ${formatCompactDuration(exceededBreakSec)}`
                     : `Break buffer ${formatCompactDuration(breakRemainingSec)} left`}
                 </Text>
                 {requiredPunchOutIso ? (
@@ -726,14 +729,31 @@ export function PunchScreen() {
         visible={createVisible}
         date={todayKey}
         onCancel={() => setCreateVisible(false)}
-        onSave={(payload) => {
-          setCreateVisible(false);
-          void actions.handleCreateManualSession({
+        onSave={async (payload) => {
+          const validationError = validateSession({
+            punchIn: payload.punchIn,
+            punchOut: payload.punchOut,
+            breaks: payload.breaks.map((item) => ({ start: item.break_in, end: item.break_out })),
+          });
+          if (validationError) {
+            pushToast("error", validationError);
+            return;
+          }
+          if (!payload.punchOut && state.activeSession) {
+            pushToast("error", "Another active session already exists. Finish or switch it before creating a new active session.");
+            return;
+          }
+          if (state.activeLeaveType) {
+            pushToast("error", "This date is marked as paid leave. Remove it before adding a session.");
+            return;
+          }
+          await actions.handleCreateManualSession({
             date: todayKey,
             punchIn: payload.punchIn,
             punchOut: payload.punchOut,
             breaks: payload.breaks,
           });
+          setCreateVisible(false);
         }}
       />
 
@@ -742,18 +762,31 @@ export function PunchScreen() {
         date={editingSession?.date ?? todayKey}
         session={editingSession}
         onCancel={() => setEditingSession(null)}
-        onSave={(payload) => {
+        onSave={async (payload) => {
           if (!editingSession) {
             return;
           }
+          const validationError = validateSession({
+            punchIn: payload.punchIn,
+            punchOut: payload.punchOut,
+            breaks: payload.breaks.map((item) => ({ start: item.break_in, end: item.break_out })),
+          });
+          if (validationError) {
+            pushToast("error", validationError);
+            return;
+          }
+          if (!payload.punchOut && state.activeSession && state.activeSession.id !== editingSession.id) {
+            pushToast("error", "Another active session already exists. Finish it before setting this session as active.");
+            return;
+          }
           const targetId = editingSession.id;
-          setEditingSession(null);
-          void actions.handleUpdateSession({
+          await actions.handleUpdateSession({
             sessionId: targetId,
             punchIn: payload.punchIn,
             punchOut: payload.punchOut,
             breaks: payload.breaks,
           });
+          setEditingSession(null);
         }}
         onDelete={
           editingSession ? () => handleConfirmDeleteSession(editingSession.id) : undefined

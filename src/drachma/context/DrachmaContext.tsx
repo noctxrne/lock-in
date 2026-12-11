@@ -101,28 +101,28 @@ type DrachmaContextValue = {
   setMonthKey: (monthKey: string) => Promise<void>;
   setSelectedYear: (year: number) => Promise<void>;
   actions: {
-    createAccount: (params: { name: string; email: string; password: string; currencyCode?: CurrencyCode }) => Promise<void>;
-    signInAccount: (params: { email: string; password: string }) => Promise<void>;
-    switchAccount: (accountId: string) => Promise<void>;
-    signOutAccount: () => Promise<void>;
-    updateSyncConfig: (endpoint: string | null, token?: string | null) => Promise<void>;
+    createAccount: (params: { name: string; email: string; password: string; currencyCode?: CurrencyCode }) => Promise<boolean>;
+    signInAccount: (params: { email: string; password: string }) => Promise<boolean>;
+    switchAccount: (accountId: string) => Promise<boolean>;
+    signOutAccount: () => Promise<boolean>;
+    updateSyncConfig: (endpoint: string | null, token?: string | null) => Promise<boolean>;
     syncNow: () => Promise<SyncExecutionResult | null>;
     compactStorage: () => Promise<void>;
-    updateCurrency: (currencyCode: CurrencyCode) => Promise<void>;
-    saveMealTemplate: (input: { id?: string; name: string; price: number; isActive?: boolean }) => Promise<void>;
-    deleteMealTemplate: (templateId: string) => Promise<void>;
-    toggleMeal: (date: string, template: MealTemplate) => Promise<void>;
-    setMealQuantity: (date: string, template: MealTemplate, quantity: number) => Promise<void>;
+    updateCurrency: (currencyCode: CurrencyCode) => Promise<boolean>;
+    saveMealTemplate: (input: { id?: string; name: string; price: number; isActive?: boolean }) => Promise<boolean>;
+    deleteMealTemplate: (templateId: string) => Promise<boolean>;
+    toggleMeal: (date: string, template: MealTemplate) => Promise<boolean>;
+    setMealQuantity: (date: string, template: MealTemplate, quantity: number) => Promise<boolean>;
     bulkMarkMeals: (params: {
       startDate: string;
       endDate: string;
       templates: MealTemplate[];
       mode: "mark" | "clear";
       weekdaysOnly?: boolean;
-    }) => Promise<void>;
-    saveDayNote: (date: string, note: string) => Promise<void>;
-    settleMeals: (params: { upToDate: string; note?: string; alsoLogExpense?: boolean }) => Promise<void>;
-    unsettlePayment: (settlementId: string) => Promise<void>;
+    }) => Promise<boolean>;
+    saveDayNote: (date: string, note: string) => Promise<boolean>;
+    settleMeals: (params: { upToDate: string; note?: string; alsoLogExpense?: boolean }) => Promise<boolean>;
+    unsettlePayment: (settlementId: string) => Promise<boolean>;
     createExpense: (input: {
       date: string;
       title: string;
@@ -130,7 +130,7 @@ type DrachmaContextValue = {
       category: ExpenseCategory;
       note?: string | null;
       receiptUri?: string | null;
-    }) => Promise<void>;
+    }) => Promise<boolean>;
     updateExpense: (
       expenseId: string,
       input: {
@@ -141,8 +141,8 @@ type DrachmaContextValue = {
         note?: string | null;
         receiptUri?: string | null;
       },
-    ) => Promise<void>;
-    deleteExpense: (expenseId: string) => Promise<void>;
+    ) => Promise<boolean>;
+    deleteExpense: (expenseId: string) => Promise<boolean>;
     createEmiPlan: (input: {
       title: string;
       lender?: string | null;
@@ -152,11 +152,11 @@ type DrachmaContextValue = {
       dueDay?: number;
       initialPaidCount?: number;
       syncToExpenses: boolean;
-    }) => Promise<void>;
+    }) => Promise<boolean>;
     toggleEmiInstallment: (installmentId: string, syncToExpense?: boolean) => Promise<void>;
-    updateEmiSync: (planId: string, syncToExpenses: boolean) => Promise<void>;
-    deleteEmiPlan: (planId: string) => Promise<void>;
-    upsertBudget: (category: ExpenseCategory, amount: number) => Promise<void>;
+    updateEmiSync: (planId: string, syncToExpenses: boolean) => Promise<boolean>;
+    deleteEmiPlan: (planId: string) => Promise<boolean>;
+    upsertBudget: (category: ExpenseCategory, amount: number) => Promise<boolean>;
     copyPreviousBudgets: () => Promise<void>;
     importBackup: (rawJson: string, mode: "merge" | "replace") => Promise<void>;
   };
@@ -316,15 +316,17 @@ export function DrachmaProvider({
   }, [state.account]);
 
   const runAction = useCallback(
-    async (fn: () => Promise<void>, successMessage?: string) => {
+    async (fn: () => Promise<void>, successMessage?: string): Promise<boolean> => {
       try {
         await fn();
         await loadFor(state.monthKey, state.selectedYear, false);
         if (successMessage) {
           pushToast("success", successMessage);
         }
+        return true;
       } catch (error) {
         pushToast("error", error instanceof Error ? error.message : "Action failed.");
+        return false;
       }
     },
     [loadFor, pushToast, state.monthKey, state.selectedYear],
@@ -337,32 +339,27 @@ export function DrachmaProvider({
       setMonthKey,
       setSelectedYear,
       actions: {
-        createAccount: async (params) => {
-          await runAction(async () => {
+        createAccount: async (params) =>
+          runAction(async () => {
             await createAccount(params);
-          }, "Account created and signed in.");
-        },
-        signInAccount: async (params) => {
-          await runAction(async () => {
+          }, "Account created and signed in."),
+        signInAccount: async (params) =>
+          runAction(async () => {
             await signInAccount(params);
-          }, "Signed in.");
-        },
-        switchAccount: async (accountId) => {
-          await runAction(async () => {
+          }, "Signed in."),
+        switchAccount: async (accountId) =>
+          runAction(async () => {
             await switchAccount(accountId);
-          }, "Switched account.");
-        },
-        signOutAccount: async () => {
-          await runAction(async () => {
+          }, "Switched account."),
+        signOutAccount: async () =>
+          runAction(async () => {
             await signOutAccount();
-          }, "Signed out.");
-        },
-        updateSyncConfig: async (endpoint, token) => {
-          await runAction(async () => {
+          }, "Signed out."),
+        updateSyncConfig: async (endpoint, token) =>
+          runAction(async () => {
             const accountId = requireAccountId();
             await updateAccountSyncConfig(accountId, endpoint, token);
-          }, "Sync settings updated.");
-        },
+          }, "Sync settings updated."),
         syncNow: async () => {
           try {
             const accountId = requireAccountId();
@@ -388,36 +385,31 @@ export function DrachmaProvider({
             pushToast("error", error instanceof Error ? error.message : "Could not compact storage.");
           }
         },
-        updateCurrency: async (currencyCode) => {
-          await runAction(async () => {
+        updateCurrency: async (currencyCode) =>
+          runAction(async () => {
             const accountId = requireAccountId();
             await updateDrachmaSettings(accountId, { currency_code: currencyCode });
-          }, `Currency changed to ${currencyCode}.`);
-        },
-        saveMealTemplate: async (input) => {
-          await runAction(async () => {
+          }, `Currency changed to ${currencyCode}.`),
+        saveMealTemplate: async (input) =>
+          runAction(async () => {
             const accountId = requireAccountId();
             await saveMealTemplate(accountId, input);
-          }, input.id ? "Meal template updated." : "Meal template added.");
-        },
-        deleteMealTemplate: async (templateId) => {
-          await runAction(async () => {
+          }, input.id ? "Meal template updated." : "Meal template added."),
+        deleteMealTemplate: async (templateId) =>
+          runAction(async () => {
             const accountId = requireAccountId();
             await deleteMealTemplate(accountId, templateId);
-          }, "Meal template removed.");
-        },
-        toggleMeal: async (date, template) => {
-          await runAction(async () => {
+          }, "Meal template removed."),
+        toggleMeal: async (date, template) =>
+          runAction(async () => {
             const accountId = requireAccountId();
             await toggleMealForDate(accountId, date, template);
-          });
-        },
-        setMealQuantity: async (date, template, quantity) => {
-          await runAction(async () => {
+          }),
+        setMealQuantity: async (date, template, quantity) =>
+          runAction(async () => {
             const accountId = requireAccountId();
             await setMealQuantityForDate(accountId, date, template, quantity);
-          });
-        },
+          }),
         bulkMarkMeals: async (params) => {
           try {
             const accountId = requireAccountId();
@@ -429,18 +421,19 @@ export function DrachmaProvider({
                 ? `Marked ${res.affectedEntries} meal ${res.affectedEntries === 1 ? "entry" : "entries"} across ${res.affectedDays} days.`
                 : `Cleared ${res.affectedEntries} unpaid meal ${res.affectedEntries === 1 ? "entry" : "entries"}.`,
             );
+            return true;
           } catch (error) {
             pushToast("error", error instanceof Error ? error.message : "Bulk update failed.");
+            return false;
           }
         },
-        saveDayNote: async (date, note) => {
-          await runAction(async () => {
+        saveDayNote: async (date, note) =>
+          runAction(async () => {
             const accountId = requireAccountId();
             await saveDrachmaDayNote(accountId, date, note);
-          }, note.trim() ? "Meal day note saved." : "Meal day note removed.");
-        },
-        settleMeals: async ({ upToDate, note, alsoLogExpense }) => {
-          await runAction(async () => {
+          }, note.trim() ? "Meal day note saved." : "Meal day note removed."),
+        settleMeals: async ({ upToDate, note, alsoLogExpense }) =>
+          runAction(async () => {
             const accountId = requireAccountId();
             const settlement = await settleMealsUpToDate(accountId, { upToDate, note });
             if (alsoLogExpense) {
@@ -452,38 +445,32 @@ export function DrachmaProvider({
                 note: note?.trim() || `Settled meals up to ${upToDate}`,
               });
             }
-          }, "Unpaid meals settled.");
-        },
-        unsettlePayment: async (settlementId) => {
-          await runAction(async () => {
+          }, "Unpaid meals settled."),
+        unsettlePayment: async (settlementId) =>
+          runAction(async () => {
             const accountId = requireAccountId();
             await unsettlePayment(accountId, settlementId);
-          }, "Settlement reversed.");
-        },
-        createExpense: async (input) => {
-          await runAction(async () => {
+          }, "Settlement reversed."),
+        createExpense: async (input) =>
+          runAction(async () => {
             const accountId = requireAccountId();
             await createExpense(accountId, input);
-          }, "Expense logged.");
-        },
-        updateExpense: async (expenseId, input) => {
-          await runAction(async () => {
+          }, "Expense logged."),
+        updateExpense: async (expenseId, input) =>
+          runAction(async () => {
             const accountId = requireAccountId();
             await updateExpense(accountId, expenseId, input);
-          }, "Expense updated.");
-        },
-        deleteExpense: async (expenseId) => {
-          await runAction(async () => {
+          }, "Expense updated."),
+        deleteExpense: async (expenseId) =>
+          runAction(async () => {
             const accountId = requireAccountId();
             await deleteExpense(accountId, expenseId);
-          }, "Expense deleted.");
-        },
-        createEmiPlan: async (input) => {
-          await runAction(async () => {
+          }, "Expense deleted."),
+        createEmiPlan: async (input) =>
+          runAction(async () => {
             const accountId = requireAccountId();
             await createEmiPlan(accountId, input);
-          }, "EMI plan added.");
-        },
+          }, "EMI plan added."),
         toggleEmiInstallment: async (installmentId, syncToExpense) => {
           try {
             const accountId = requireAccountId();
@@ -501,24 +488,21 @@ export function DrachmaProvider({
             pushToast("error", error instanceof Error ? error.message : "Could not update installment.");
           }
         },
-        updateEmiSync: async (planId, syncToExpenses) => {
-          await runAction(async () => {
+        updateEmiSync: async (planId, syncToExpenses) =>
+          runAction(async () => {
             const accountId = requireAccountId();
             await updateEmiPlanSyncSetting(accountId, planId, syncToExpenses);
-          }, "EMI expense sync updated.");
-        },
-        deleteEmiPlan: async (planId) => {
-          await runAction(async () => {
+          }, "EMI expense sync updated."),
+        deleteEmiPlan: async (planId) =>
+          runAction(async () => {
             const accountId = requireAccountId();
             await deleteEmiPlan(accountId, planId);
-          }, "EMI plan deleted.");
-        },
-        upsertBudget: async (category, amount) => {
-          await runAction(async () => {
+          }, "EMI plan deleted."),
+        upsertBudget: async (category, amount) =>
+          runAction(async () => {
             const accountId = requireAccountId();
             await upsertBudget(accountId, state.monthKey, category, amount);
-          }, amount > 0 ? `${category} budget saved.` : `${category} budget cleared.`);
-        },
+          }, amount > 0 ? `${category} budget saved.` : `${category} budget cleared.`),
         copyPreviousBudgets: async () => {
           try {
             const accountId = requireAccountId();

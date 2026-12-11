@@ -2,7 +2,7 @@ import { Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
-import * as XLSX from "xlsx";
+import type * as XLSXTypes from "xlsx";
 import { getDb } from "@/db/client";
 import { formatDateLabel, formatMonthYearLabel } from "@/utils/formatters";
 import { formatCurrency } from "../constants";
@@ -37,6 +37,17 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
+function sanitizeSpreadsheetCell(value: string | number): string | number {
+  if (typeof value === "string" && /^[=+\-@\t\r]/.test(value)) {
+    return `'${value}`;
+  }
+  return value;
+}
+
+function aoaToSafeSheet(XLSX: typeof XLSXTypes, rows: Array<Array<string | number>>): XLSXTypes.WorkSheet {
+  return XLSX.utils.aoa_to_sheet(rows.map((row) => row.map(sanitizeSpreadsheetCell)));
+}
+
 export async function exportDrachmaJsonFile(accountId: string): Promise<void> {
   const json = await exportDrachmaBackupJson(accountId);
   const filename = `drachma-backup-${new Date().toISOString().slice(0, 10)}.json`;
@@ -65,6 +76,7 @@ export async function exportDrachmaExcelReport(
   accountId: string,
   scope: { kind: "month"; monthKey: string } | { kind: "year"; year: number },
 ): Promise<void> {
+  const XLSX = await import("xlsx");
   const settings = await getDrachmaSettings(accountId);
   const db = await getDb();
   const workbook = XLSX.utils.book_new();
@@ -89,7 +101,7 @@ export async function exportDrachmaExcelReport(
       ["Combined Outflow", analytics.combinedTotal],
       ["Daily Average Spend", Math.round(analytics.dailyAverageSpend * 100) / 100],
     ];
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(summaryRows), "Summary");
+    XLSX.utils.book_append_sheet(workbook, aoaToSafeSheet(XLSX, summaryRows), "Summary");
 
     const mealSheetRows = [
       ["Date", "Meal", "Unit Price", "Quantity", "Total", "Status"],
@@ -102,7 +114,7 @@ export async function exportDrachmaExcelReport(
         log.is_settled === 1 ? "Settled" : "Unpaid",
       ]),
     ];
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(mealSheetRows), "Meals");
+    XLSX.utils.book_append_sheet(workbook, aoaToSafeSheet(XLSX, mealSheetRows), "Meals");
 
     const expenseSheetRows = [
       ["Date", "Title", "Category", "Amount", "Note", "EMI Linked"],
@@ -115,7 +127,7 @@ export async function exportDrachmaExcelReport(
         exp.emi_installment_id ? "Yes" : "No",
       ]),
     ];
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(expenseSheetRows), "Expenses");
+    XLSX.utils.book_append_sheet(workbook, aoaToSafeSheet(XLSX, expenseSheetRows), "Expenses");
 
     const budgetSheetRows = [
       ["Category", "Budget", "Spent", "Remaining", "Status"],
@@ -127,7 +139,7 @@ export async function exportDrachmaExcelReport(
         item.status,
       ]),
     ];
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(budgetSheetRows), "Budgets");
+    XLSX.utils.book_append_sheet(workbook, aoaToSafeSheet(XLSX, budgetSheetRows), "Budgets");
 
     const emiRows = [
       ["Plan", "Lender", "Monthly Amount", "Paid / Total", "Remaining Amount", "Next Due"],
@@ -140,7 +152,7 @@ export async function exportDrachmaExcelReport(
         plan.nextDueInstallment?.due_date ?? "Completed",
       ]),
     ];
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(emiRows), "EMIs");
+    XLSX.utils.book_append_sheet(workbook, aoaToSafeSheet(XLSX, emiRows), "EMIs");
 
     const settlementRows = [
       ["Settled Date", "Up To Date", "Meals Count", "Amount", "Note"],
@@ -152,7 +164,7 @@ export async function exportDrachmaExcelReport(
         s.note ?? "",
       ]),
     ];
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(settlementRows), "Settlements");
+    XLSX.utils.book_append_sheet(workbook, aoaToSafeSheet(XLSX, settlementRows), "Settlements");
   } else {
     const [yearly, yearMeals, yearExpenses] = await Promise.all([
       getYearlyReport(accountId, scope.year),
@@ -181,11 +193,11 @@ export async function exportDrachmaExcelReport(
       ]),
       ["Total", yearly.totalMeals, "", yearly.totalExpenses, yearly.totalEmi, yearly.grandTotal],
     ];
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(yearlyRows), "Yearly Summary");
+    XLSX.utils.book_append_sheet(workbook, aoaToSafeSheet(XLSX, yearlyRows), "Yearly Summary");
 
     XLSX.utils.book_append_sheet(
       workbook,
-      XLSX.utils.aoa_to_sheet([
+      aoaToSafeSheet(XLSX, [
         ["Date", "Meal", "Unit Price", "Qty", "Total", "Status"],
         ...yearMeals.map((log) => [
           log.date,
@@ -201,7 +213,7 @@ export async function exportDrachmaExcelReport(
 
     XLSX.utils.book_append_sheet(
       workbook,
-      XLSX.utils.aoa_to_sheet([
+      aoaToSafeSheet(XLSX, [
         ["Date", "Title", "Category", "Amount", "Note"],
         ...yearExpenses.map((exp) => [exp.date, exp.title, exp.category, exp.amount, exp.note ?? ""]),
       ]),
@@ -316,12 +328,14 @@ export async function exportDrachmaPdfReport(
         <thead><tr><th>Date</th><th>Item</th><th>Category</th><th class="num">Amount</th></tr></thead>
         <tbody>${expenseRows || '<tr><td colspan="4">No expenses logged.</td></tr>'}</tbody>
       </table>
+      ${expenses.length > 80 ? `<p class="truncation-note">Showing 80 of ${expenses.length} expenses (${expenses.length - 80} omitted). Export Excel for the complete list.</p>` : ""}
 
       <h2>Meals (${mealLogs.length})</h2>
       <table>
         <thead><tr><th>Date</th><th>Meal</th><th>Status</th><th class="num">Amount</th></tr></thead>
         <tbody>${mealRows || '<tr><td colspan="4">No meals logged.</td></tr>'}</tbody>
       </table>
+      ${mealLogs.length > 80 ? `<p class="truncation-note">Showing 80 of ${mealLogs.length} meals (${mealLogs.length - 80} omitted). Export Excel for the complete list.</p>` : ""}
     `;
   } else {
     const yearly = await getYearlyReport(accountId, scope.year);
@@ -374,6 +388,7 @@ export async function exportDrachmaPdfReport(
         th, td { padding: 8px 6px; border-bottom: 1px solid #E4E8E4; text-align: left; }
         th { font-size: 11px; text-transform: uppercase; color: #5B6764; }
         .num { text-align: right; font-variant-numeric: tabular-nums; }
+        .truncation-note { font-size: 11px; color: #5B6764; margin: -8px 0 16px; font-style: italic; }
       </style>
     </head>
     <body>

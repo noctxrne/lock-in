@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
 import { BottomSheet } from "@/components/BottomSheet";
 import { Button } from "@/components/Button";
@@ -36,11 +36,25 @@ export function DrachmaAnalyticsScreen() {
   const [budgetAmountText, setBudgetAmountText] = useState("");
   const [authModalVisible, setAuthModalVisible] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [savingBudget, setSavingBudget] = useState(false);
 
   const currencyCode = state.settings.currency_code;
   const currencySymbol = getCurrencyMeta(currencyCode).symbol;
   const analytics = state.analytics;
   const yearly = state.yearlyReport;
+  const currentYear = new Date().getFullYear();
+
+  const totalBudgeted = analytics?.totalBudgeted ?? 0;
+  const totalSpentAgainstBudget = analytics?.totalSpentAgainstBudget ?? 0;
+  const overallRatio = totalBudgeted > 0 ? totalSpentAgainstBudget / totalBudgeted : 0;
+  const overallRemaining = totalBudgeted - totalSpentAgainstBudget;
+  const overallTone = overallRatio >= 1 ? "danger" : overallRatio >= 0.85 ? "amber" : "brand";
+  const overallStatusLabel = overallRatio >= 1 ? "Over budget" : overallRatio >= 0.85 ? "Watch pace" : "On track";
+
+  const maxMonthTotal = useMemo(
+    () => Math.max(...(yearly?.months.map((m) => m.combinedTotal) ?? [0]), 0),
+    [yearly?.months],
+  );
 
   const pacingByCategory = useMemo(() => {
     const map = new Map<ExpenseCategory, NonNullable<typeof analytics>["budgetPacing"][number]>();
@@ -65,14 +79,21 @@ export function DrachmaAnalyticsScreen() {
   };
 
   const handleSaveBudget = async () => {
-    if (!editingCategory) return;
+    if (!editingCategory || savingBudget) return;
     const numeric = Number(budgetAmountText.trim() || "0");
     if (!Number.isFinite(numeric) || numeric < 0) {
       pushToast("error", "Enter a valid budget amount (0 or higher).");
       return;
     }
-    await actions.upsertBudget(editingCategory, numeric);
-    setEditingCategory(null);
+    setSavingBudget(true);
+    try {
+      const ok = await actions.upsertBudget(editingCategory, numeric);
+      if (ok) {
+        setEditingCategory(null);
+      }
+    } finally {
+      setSavingBudget(false);
+    }
   };
 
   const runExport = async (kind: "xlsx-month" | "pdf-month" | "xlsx-year" | "pdf-year" | "json") => {
@@ -102,6 +123,16 @@ export function DrachmaAnalyticsScreen() {
       setExporting(false);
     }
   };
+
+  if (!state.ready && !state.account) {
+    return (
+      <Screen title="Analytics" scroll={false}>
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+          <ActivityIndicator size="large" color={tokens.colors.brand} />
+        </View>
+      </Screen>
+    );
+  }
 
   if (!state.account) {
     return (
@@ -163,35 +194,60 @@ export function DrachmaAnalyticsScreen() {
             onToday={() => void setMonthKey(getMonthKey())}
           />
         ) : (
-          <View
-            style={[
-              styles.yearNav,
-              {
-                backgroundColor: tokens.colors.surface,
-                borderColor: tokens.colors.line,
-                borderRadius: tokens.radius.card,
-              },
-            ]}
-          >
+          <View style={styles.yearNav}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Previous year"
               onPress={() => void setSelectedYear(state.selectedYear - 1)}
-              style={styles.iconHit}
+              style={({ pressed }) => [
+                styles.iconHit,
+                {
+                  borderRadius: tokens.radius.pill,
+                  backgroundColor: pressed ? tokens.colors.surfaceAlt : "transparent",
+                },
+              ]}
             >
               <AppIcon name="chevron-left" size="inline" color={tokens.colors.ink} />
             </Pressable>
-            <Text style={[tokens.typography.heading, tokens.tabularNums, { color: tokens.colors.ink }]}>
-              {state.selectedYear} Yearly Report
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Next year"
-              onPress={() => void setSelectedYear(state.selectedYear + 1)}
-              style={styles.iconHit}
-            >
-              <AppIcon name="chevron-right" size="inline" color={tokens.colors.ink} />
-            </Pressable>
+            <View style={styles.yearCenter}>
+              <Text style={[tokens.typography.heading, tokens.tabularNums, { color: tokens.colors.ink }]}>
+                {state.selectedYear} Yearly Report
+              </Text>
+            </View>
+            <View style={styles.yearRight}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Next year"
+                onPress={() => void setSelectedYear(state.selectedYear + 1)}
+                style={({ pressed }) => [
+                  styles.iconHit,
+                  {
+                    borderRadius: tokens.radius.pill,
+                    backgroundColor: pressed ? tokens.colors.surfaceAlt : "transparent",
+                  },
+                ]}
+              >
+                <AppIcon name="chevron-right" size="inline" color={tokens.colors.ink} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Jump to current year"
+                onPress={() => void setSelectedYear(currentYear)}
+                style={({ pressed }) => [
+                  styles.thisYearBtn,
+                  {
+                    minHeight: tokens.sizes.touchMin,
+                    paddingHorizontal: tokens.spacing.sm,
+                    borderRadius: tokens.radius.control,
+                    backgroundColor: pressed ? tokens.colors.brandTint : "transparent",
+                  },
+                ]}
+              >
+                <Text style={[tokens.typography.secondaryStrong, { color: tokens.colors.brand }]}>
+                  This year
+                </Text>
+              </Pressable>
+            </View>
           </View>
         )}
 
@@ -208,39 +264,61 @@ export function DrachmaAnalyticsScreen() {
               ]}
             >
               <View style={styles.heroHeader}>
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, gap: 2 }}>
                   <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>
                     BUDGETED SPENDING
                   </Text>
                   <Text style={[tokens.typography.display, tokens.tabularNums, { color: tokens.colors.ink }]}>
-                    {formatCurrency(analytics?.totalSpentAgainstBudget ?? 0, currencyCode)}
+                    {formatCurrency(totalSpentAgainstBudget, currencyCode)}
                   </Text>
                   <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: tokens.colors.inkMuted }]}>
-                    of {formatCurrency(analytics?.totalBudgeted ?? 0, currencyCode)} monthly budget
+                    of {formatCurrency(totalBudgeted, currencyCode)} monthly budget
                   </Text>
                 </View>
-                {(analytics?.totalBudgeted ?? 0) === 0 ? (
+                {totalBudgeted === 0 ? (
                   <Button
                     label="Copy last month"
                     variant="ghost"
                     size="compact"
                     onPress={() => void actions.copyPreviousBudgets()}
                   />
-                ) : null}
+                ) : (
+                  <Tag label={overallStatusLabel} tone={overallTone} dot />
+                )}
               </View>
 
-              {(analytics?.totalBudgeted ?? 0) > 0 ? (
-                <ProgressBar
-                  progress={(analytics?.totalSpentAgainstBudget ?? 0) / (analytics?.totalBudgeted ?? 1)}
-                  tone={
-                    (analytics?.totalSpentAgainstBudget ?? 0) >= (analytics?.totalBudgeted ?? 1)
-                      ? "danger"
-                      : (analytics?.totalSpentAgainstBudget ?? 0) / (analytics?.totalBudgeted ?? 1) >= 0.85
-                        ? "amber"
-                        : "brand"
-                  }
-                  accessibilityLabel="Overall monthly budget usage"
-                />
+              {totalBudgeted > 0 ? (
+                <View style={{ gap: tokens.spacing.xs }}>
+                  <ProgressBar
+                    progress={overallRatio}
+                    tone={overallTone}
+                    accessibilityLabel="Overall monthly budget usage"
+                  />
+                  <View style={styles.budgetBottom}>
+                    <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: tokens.colors.inkMuted }]}>
+                      {Math.round(overallRatio * 100)}% used
+                    </Text>
+                    <Text
+                      style={[
+                        tokens.typography.secondaryStrong,
+                        tokens.tabularNums,
+                        styles.remainingText,
+                        {
+                          color:
+                            overallRemaining < 0
+                              ? tokens.colors.danger
+                              : overallTone === "amber"
+                                ? tokens.colors.accentAmber
+                                : tokens.colors.ink,
+                        },
+                      ]}
+                    >
+                      {overallRemaining >= 0
+                        ? `${formatCurrency(overallRemaining, currencyCode)} left`
+                        : `${formatCurrency(Math.abs(overallRemaining), currencyCode)} over`}
+                    </Text>
+                  </View>
+                </View>
               ) : null}
             </View>
 
@@ -284,13 +362,26 @@ export function DrachmaAnalyticsScreen() {
                     >
                       <View style={styles.budgetTop}>
                         <View style={styles.budgetTitleLeft}>
-                          <AppIcon name={meta.icon} size="inline" color={meta.color} />
-                          <Text style={[tokens.typography.bodyMedium, { color: tokens.colors.ink }]}>
+                          <View
+                            style={[
+                              styles.categoryIconWrap,
+                              {
+                                backgroundColor: tokens.colors.bg,
+                                borderRadius: tokens.radius.control,
+                              },
+                            ]}
+                          >
+                            <AppIcon name={meta.icon} size="inline" color={meta.color} />
+                          </View>
+                          <Text
+                            numberOfLines={1}
+                            style={[tokens.typography.bodyMedium, { color: tokens.colors.ink, flex: 1 }]}
+                          >
                             {category}
                           </Text>
                         </View>
                         {pacing ? (
-                          <Tag label={statusLabel} tone={tone} />
+                          <Tag label={statusLabel} tone={tone} dot />
                         ) : (
                           <Text style={[tokens.typography.secondaryStrong, { color: tokens.colors.brand }]}>
                             Set budget
@@ -299,17 +390,36 @@ export function DrachmaAnalyticsScreen() {
                       </View>
 
                       {pacing ? (
-                        <>
-                          <ProgressBar progress={pacing.ratio} tone={tone} />
+                        <View style={{ gap: tokens.spacing.xs }}>
+                          <ProgressBar
+                            progress={pacing.ratio}
+                            tone={tone}
+                            accessibilityLabel={`${category} budget usage`}
+                          />
                           <View style={styles.budgetBottom}>
-                            <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: tokens.colors.inkMuted }]}>
-                              Spent {formatCurrency(pacing.spent, currencyCode)} / {formatCurrency(pacing.budget, currencyCode)}
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                tokens.typography.secondary,
+                                tokens.tabularNums,
+                                { color: tokens.colors.inkMuted, flex: 1 },
+                              ]}
+                            >
+                              Spent {formatCurrency(pacing.spent, currencyCode)} of {formatCurrency(pacing.budget, currencyCode)}
                             </Text>
                             <Text
                               style={[
                                 tokens.typography.secondaryStrong,
                                 tokens.tabularNums,
-                                { color: pacing.remaining < 0 ? tokens.colors.danger : tokens.colors.ink },
+                                styles.remainingText,
+                                {
+                                  color:
+                                    pacing.remaining < 0
+                                      ? tokens.colors.danger
+                                      : pacing.status === "watch"
+                                        ? tokens.colors.accentAmber
+                                        : tokens.colors.ink,
+                                },
                               ]}
                             >
                               {pacing.remaining >= 0
@@ -317,7 +427,7 @@ export function DrachmaAnalyticsScreen() {
                                 : `${formatCurrency(Math.abs(pacing.remaining), currencyCode)} over`}
                             </Text>
                           </View>
-                        </>
+                        </View>
                       ) : spent > 0 ? (
                         <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: tokens.colors.inkMuted }]}>
                           Spent {formatCurrency(spent, currencyCode)} · No budget set
@@ -392,7 +502,11 @@ export function DrachmaAnalyticsScreen() {
                         title={item.category}
                         subtitle={`${Math.round(item.share * 100)}% of total spending`}
                         leadingIcon={meta.icon}
-                        trailingSubtext={formatCurrency(item.amount, currencyCode)}
+                        trailing={
+                          <Text style={[tokens.typography.secondaryStrong, tokens.tabularNums, { color: tokens.colors.ink }]}>
+                            {formatCurrency(item.amount, currencyCode)}
+                          </Text>
+                        }
                         showDivider={idx < analytics.categoryTotals.length - 1}
                         dividerInset={tokens.spacing.lg}
                       />
@@ -411,7 +525,8 @@ export function DrachmaAnalyticsScreen() {
           </View>
         ) : null}
 
-        {tab === "Yearly" && yearly ? (
+        {tab === "Yearly" ? (
+          yearly ? (
           <View style={{ gap: tokens.spacing.lg }}>
             <View
               style={[
@@ -462,7 +577,7 @@ export function DrachmaAnalyticsScreen() {
                 />
                 <Button
                   label="Export PDF"
-                  variant="primary"
+                  variant="secondary"
                   size="compact"
                   icon="file-pdf-box"
                   flex
@@ -473,18 +588,93 @@ export function DrachmaAnalyticsScreen() {
             </View>
 
             <Section eyebrow="Month by month" card>
-              {yearly.months.map((m, idx) => (
-                <ListRow
-                  key={m.monthKey}
-                  title={m.monthLabel}
-                  subtitle={`Meals ${formatCurrency(m.mealsTotal, currencyCode)} · Expenses ${formatCurrency(m.expensesTotal, currencyCode)}`}
-                  trailingSubtext={formatCurrency(m.combinedTotal, currencyCode)}
-                  showDivider={idx < yearly.months.length - 1}
-                  dividerInset={tokens.spacing.lg}
-                />
-              ))}
+              {yearly.months.map((m, idx) => {
+                const hasSpend = m.combinedTotal > 0;
+                const widthPct = maxMonthTotal > 0 ? Math.max(hasSpend ? 4 : 0, (m.combinedTotal / maxMonthTotal) * 100) : 0;
+                return (
+                  <View key={m.monthKey}>
+                    <View
+                      style={{
+                        paddingHorizontal: tokens.spacing.lg,
+                        paddingVertical: tokens.spacing.md,
+                        gap: tokens.spacing.xs,
+                      }}
+                    >
+                      <View style={styles.monthTop}>
+                        <Text
+                          style={[
+                            tokens.typography.bodyMedium,
+                            { color: hasSpend ? tokens.colors.ink : tokens.colors.inkMuted },
+                          ]}
+                        >
+                          {m.monthLabel}
+                        </Text>
+                        <Text
+                          style={[
+                            tokens.typography.secondaryStrong,
+                            tokens.tabularNums,
+                            { color: hasSpend ? tokens.colors.ink : tokens.colors.inkMuted },
+                          ]}
+                        >
+                          {formatCurrency(m.combinedTotal, currencyCode)}
+                        </Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.monthTrack,
+                          {
+                            backgroundColor: tokens.colors.surfaceAlt,
+                            borderRadius: tokens.radius.pill,
+                          },
+                        ]}
+                      >
+                        {hasSpend ? (
+                          <View
+                            style={[
+                              styles.monthFill,
+                              {
+                                width: `${widthPct}%`,
+                                backgroundColor: tokens.colors.brand,
+                                borderRadius: tokens.radius.pill,
+                              },
+                            ]}
+                          />
+                        ) : null}
+                      </View>
+                      <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: tokens.colors.inkMuted }]}>
+                        {hasSpend
+                          ? `Meals ${formatCurrency(m.mealsTotal, currencyCode)} · Expenses ${formatCurrency(m.expensesTotal, currencyCode)}`
+                          : "No spending logged"}
+                      </Text>
+                    </View>
+                    {idx < yearly.months.length - 1 ? (
+                      <View
+                        style={[
+                          styles.rowDivider,
+                          {
+                            backgroundColor: tokens.colors.line,
+                            marginLeft: tokens.spacing.lg,
+                          },
+                        ]}
+                      />
+                    ) : null}
+                  </View>
+                );
+              })}
             </Section>
           </View>
+        ) : state.loading ? (
+          <View style={{ paddingVertical: tokens.spacing.xl, alignItems: "center" }}>
+            <ActivityIndicator size="large" color={tokens.colors.brand} />
+          </View>
+        ) : (
+          <EmptyState
+            compact
+            icon="calendar-blank-outline"
+            heading="Yearly report unavailable"
+            body="Select another year or log meals and expenses to generate an annual report."
+          />
+        )
         ) : null}
       </ScrollView>
 
@@ -500,6 +690,7 @@ export function DrachmaAnalyticsScreen() {
             </Text>
           </View>
           <TextInput
+            accessibilityLabel="Budget amount"
             value={budgetAmountText}
             onChangeText={setBudgetAmountText}
             keyboardType="decimal-pad"
@@ -518,7 +709,14 @@ export function DrachmaAnalyticsScreen() {
           />
           <View style={[styles.exportRow, { gap: tokens.spacing.sm }]}>
             <Button label="Cancel" variant="secondary" flex onPress={() => setEditingCategory(null)} />
-            <Button label="Save budget" variant="primary" icon="check" flex onPress={() => void handleSaveBudget()} />
+            <Button
+              label="Save budget"
+              variant="primary"
+              icon="check"
+              flex
+              disabled={savingBudget}
+              onPress={() => void handleSaveBudget()}
+            />
           </View>
         </View>
       </BottomSheet>
@@ -604,9 +802,19 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    borderWidth: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
+  },
+  yearCenter: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  yearRight: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  thisYearBtn: {
+    alignItems: "center",
+    justifyContent: "center",
   },
   iconHit: {
     width: 44,
@@ -623,41 +831,70 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "space-between",
-    gap: 8,
+    gap: 12,
   },
   budgetCard: {
     borderWidth: 1,
-    padding: 14,
-    gap: 10,
+    padding: 16,
+    gap: 12,
   },
   budgetTop: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 8,
+    gap: 12,
   },
   budgetTitleLeft: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 10,
     flex: 1,
+    minWidth: 0,
+  },
+  categoryIconWrap: {
+    width: 32,
+    height: 32,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
   budgetBottom: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    gap: 8,
+    gap: 12,
+  },
+  remainingText: {
+    textAlign: "right",
+    flexShrink: 0,
   },
   kpiGrid: {
     flexDirection: "row",
   },
   kpiCell: {
     flex: 1,
-    padding: 10,
-    gap: 2,
+    padding: 12,
+    gap: 4,
   },
   exportRow: {
     flexDirection: "row",
+  },
+  monthTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  monthTrack: {
+    width: "100%",
+    height: 4,
+    overflow: "hidden",
+  },
+  monthFill: {
+    height: "100%",
+  },
+  rowDivider: {
+    height: 1,
   },
   input: {
     minHeight: 44,

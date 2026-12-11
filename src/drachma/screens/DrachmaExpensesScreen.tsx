@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
 import { Button } from "@/components/Button";
 import { EmptyState } from "@/components/EmptyState";
@@ -47,9 +47,18 @@ export function DrachmaExpensesScreen() {
 
   const [emiModalVisible, setEmiModalVisible] = useState(false);
   const [expandedPlanId, setExpandedPlanId] = useState<string | null>(null);
+  const [busyEmiId, setBusyEmiId] = useState<string | null>(null);
   const [authModalVisible, setAuthModalVisible] = useState(false);
 
   const currencyCode = state.settings.currency_code;
+
+  useEffect(() => {
+    if (dayDate.startsWith(state.monthKey)) {
+      return;
+    }
+    const today = getTodayDateKey();
+    setDayDate(today.startsWith(state.monthKey) ? today : `${state.monthKey}-01`);
+  }, [dayDate, state.monthKey]);
 
   const parsedQuick = useMemo(
     () => parseQuickExpenseInput(quickInput, viewMode === "Day view" ? dayDate : getTodayDateKey()),
@@ -146,6 +155,50 @@ export function DrachmaExpensesScreen() {
     setExpenseModalVisible(true);
   };
 
+  const handleToggleInstallment = async (installmentId: string, syncToExpense: boolean) => {
+    if (busyEmiId) return;
+    setBusyEmiId(installmentId);
+    try {
+      await actions.toggleEmiInstallment(installmentId, syncToExpense);
+    } finally {
+      setBusyEmiId(null);
+    }
+  };
+
+  const handleDeleteEmiPlan = (planId: string, title: string) => {
+    if (busyEmiId) return;
+    const runDelete = async () => {
+      setBusyEmiId(planId);
+      try {
+        await actions.deleteEmiPlan(planId);
+      } finally {
+        setBusyEmiId(null);
+      }
+    };
+
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      if (window.confirm(`Delete EMI plan "${title}" and its installment schedule?`)) {
+        void runDelete();
+      }
+      return;
+    }
+
+    Alert.alert("Delete EMI plan", `Remove "${title}" and its installment schedule?`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: () => void runDelete() },
+    ]);
+  };
+
+  if (!state.ready && !state.account) {
+    return (
+      <Screen title="Expenses" scroll={false}>
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+          <ActivityIndicator size="large" color={tokens.colors.brand} />
+        </View>
+      </Screen>
+    );
+  }
+
   if (!state.account) {
     return (
       <Screen title="Expenses" scroll={false}>
@@ -186,15 +239,21 @@ export function DrachmaExpensesScreen() {
           },
         ]}
       >
-        <View style={[styles.catBadge, { backgroundColor: tokens.colors.surfaceAlt }]}>
+        <View style={[styles.catBadge, { backgroundColor: `${meta.color}16` }]}>
           <AppIcon name={meta.icon} size="inline" color={meta.color} />
         </View>
-        <View style={{ flex: 1, gap: 2 }}>
+        <View style={{ flex: 1, gap: 3 }}>
           <View style={styles.expTitleRow}>
             <Text numberOfLines={1} style={[tokens.typography.bodyMedium, { color: tokens.colors.ink, flex: 1 }]}>
               {exp.title}
             </Text>
-            <Text style={[tokens.typography.heading, tokens.tabularNums, { color: tokens.colors.ink }]}>
+            <Text
+              style={[
+                tokens.typography.heading,
+                tokens.tabularNums,
+                { color: tokens.colors.ink, textAlign: "right" },
+              ]}
+            >
               {formatCurrency(exp.amount, currencyCode)}
             </Text>
           </View>
@@ -206,10 +265,8 @@ export function DrachmaExpensesScreen() {
             </Text>
             {exp.receipt_uri ? (
               <View
-                style={[
-                  styles.receiptBadge,
-                  { backgroundColor: tokens.colors.surfaceAlt, borderColor: tokens.colors.line },
-                ]}
+                accessibilityLabel="Receipt attached"
+                style={[styles.receiptBadge, { backgroundColor: tokens.colors.brandTint }]}
               >
                 <AppIcon name="paperclip" size="inline" color={tokens.colors.brand} />
               </View>
@@ -265,16 +322,14 @@ export function DrachmaExpensesScreen() {
               },
             ]}
           >
-            <Text style={[tokens.typography.label, { color: tokens.colors.inkMuted }]}>
-              SMART QUICK INPUT
-            </Text>
             <View style={[styles.quickInputRow, { gap: tokens.spacing.sm }]}>
               <TextInput
+                accessibilityLabel="Quick expense input"
                 value={quickInput}
                 onChangeText={setQuickInput}
                 onSubmitEditing={() => void handleQuickLog()}
                 returnKeyType="done"
-                placeholder='Type naturally, e.g. "coffee 150" or "uber 240"'
+                placeholder='Quick log, e.g. "coffee 150" or "uber 240"'
                 placeholderTextColor={tokens.colors.inkMuted}
                 style={[
                   styles.quickInput,
@@ -282,6 +337,7 @@ export function DrachmaExpensesScreen() {
                   {
                     color: tokens.colors.ink,
                     backgroundColor: tokens.colors.surfaceAlt,
+                    borderColor: tokens.colors.line,
                     borderRadius: tokens.radius.control,
                   },
                 ]}
@@ -297,15 +353,40 @@ export function DrachmaExpensesScreen() {
 
             {quickInput.trim().length > 0 ? (
               <View style={styles.previewRow}>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={[tokens.typography.secondaryStrong, tokens.tabularNums, { color: tokens.colors.ink }]}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit parsed expense details"
+                  onPress={openQuickEdit}
+                  style={({ pressed }) => [
+                    styles.previewChip,
+                    {
+                      backgroundColor: parsedQuick.valid ? tokens.colors.brandTint : tokens.colors.surfaceAlt,
+                      borderColor: parsedQuick.valid ? `${tokens.colors.brand}33` : tokens.colors.line,
+                      borderRadius: tokens.radius.pill,
+                      opacity: pressed ? 0.8 : 1,
+                    },
+                  ]}
+                >
+                  <AppIcon
+                    name={getCategoryMeta(parsedQuick.category).icon}
+                    size="inline"
+                    color={parsedQuick.valid ? tokens.colors.brand : tokens.colors.inkMuted}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      tokens.typography.secondaryStrong,
+                      tokens.tabularNums,
+                      {
+                        color: parsedQuick.valid ? tokens.colors.brand : tokens.colors.inkMuted,
+                        flexShrink: 1,
+                      },
+                    ]}
+                  >
                     {parsedQuick.amount ? formatCurrency(parsedQuick.amount, currencyCode) : "No amount"} ·{" "}
-                    {parsedQuick.title || "Untitled"}
+                    {parsedQuick.title || "Untitled"} · {formatDateLabel(parsedQuick.date)}
                   </Text>
-                  <Text style={[tokens.typography.secondary, { color: tokens.colors.inkMuted }]}>
-                    {parsedQuick.category} · {formatDateLabel(parsedQuick.date)}
-                  </Text>
-                </View>
+                </Pressable>
                 <Button label="Details" variant="ghost" size="compact" onPress={openQuickEdit} />
               </View>
             ) : null}
@@ -335,34 +416,60 @@ export function DrachmaExpensesScreen() {
                   accessibilityRole="button"
                   accessibilityLabel="Previous day"
                   onPress={() => handleDayChange(shiftDayKey(dayDate, -1))}
-                  style={styles.iconHit}
+                  style={({ pressed }) => [
+                    styles.iconHit,
+                    {
+                      borderRadius: tokens.radius.control,
+                      backgroundColor: pressed ? tokens.colors.surfaceAlt : "transparent",
+                    },
+                  ]}
                 >
                   <AppIcon name="chevron-left" size="inline" color={tokens.colors.ink} />
                 </Pressable>
-                <View style={{ flex: 1, alignItems: "center" }}>
-                  <Text style={[tokens.typography.heading, { color: tokens.colors.ink }]}>
-                    {formatDateLabel(dayDate)}
-                  </Text>
+                <View style={styles.dayCenter}>
+                  <View style={styles.dayTitleRow}>
+                    <Text style={[tokens.typography.heading, { color: tokens.colors.ink }]}>
+                      {formatDateLabel(dayDate)}
+                    </Text>
+                    {dayDate !== getTodayDateKey() ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Jump to today"
+                        onPress={() => handleDayChange(getTodayDateKey())}
+                        style={({ pressed }) => [
+                          styles.todayPill,
+                          {
+                            backgroundColor: tokens.colors.brandTint,
+                            borderRadius: tokens.radius.pill,
+                            opacity: pressed ? 0.75 : 1,
+                          },
+                        ]}
+                      >
+                        <Text style={[tokens.typography.micro, { color: tokens.colors.brand }]}>Today</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
                   <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: tokens.colors.inkMuted }]}>
-                    Day total: {formatCurrency(dayTotal, currencyCode)}
+                    {dayExpenses.length} {dayExpenses.length === 1 ? "expense" : "expenses"} ·{" "}
+                    <Text style={[tokens.typography.secondaryStrong, { color: tokens.colors.ink }]}>
+                      {formatCurrency(dayTotal, currencyCode)}
+                    </Text>
                   </Text>
                 </View>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Next day"
                   onPress={() => handleDayChange(shiftDayKey(dayDate, 1))}
-                  style={styles.iconHit}
+                  style={({ pressed }) => [
+                    styles.iconHit,
+                    {
+                      borderRadius: tokens.radius.control,
+                      backgroundColor: pressed ? tokens.colors.surfaceAlt : "transparent",
+                    },
+                  ]}
                 >
                   <AppIcon name="chevron-right" size="inline" color={tokens.colors.ink} />
                 </Pressable>
-                {dayDate !== getTodayDateKey() ? (
-                  <Button
-                    label="Today"
-                    variant="ghost"
-                    size="compact"
-                    onPress={() => handleDayChange(getTodayDateKey())}
-                  />
-                ) : null}
               </View>
 
               {dayExpenses.length === 0 ? (
@@ -390,22 +497,36 @@ export function DrachmaExpensesScreen() {
                 onToday={() => void setMonthKey(getMonthKey())}
               />
 
-              <TextInput
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                placeholder="Search expenses by item, category, or note..."
-                placeholderTextColor={tokens.colors.inkMuted}
+              <View
                 style={[
-                  styles.searchInput,
-                  tokens.typography.body,
+                  styles.searchBox,
                   {
-                    color: tokens.colors.ink,
                     backgroundColor: tokens.colors.surface,
                     borderColor: tokens.colors.line,
                     borderRadius: tokens.radius.control,
                   },
                 ]}
-              />
+              >
+                <AppIcon name="magnify" size="inline" color={tokens.colors.inkMuted} />
+                <TextInput
+                  accessibilityLabel="Search expenses"
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  placeholder="Search expenses by item, category, or note..."
+                  placeholderTextColor={tokens.colors.inkMuted}
+                  style={[styles.searchInput, tokens.typography.body, { color: tokens.colors.ink }]}
+                />
+                {searchQuery.length > 0 ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear search"
+                    onPress={() => setSearchQuery("")}
+                    hitSlop={tokens.spacing.sm}
+                  >
+                    <AppIcon name="close-circle" size="inline" color={tokens.colors.inkMuted} />
+                  </Pressable>
+                ) : null}
+              </View>
 
               <ScrollView
                 horizontal
@@ -431,7 +552,7 @@ export function DrachmaExpensesScreen() {
                     >
                       <Text
                         style={[
-                          tokens.typography.label,
+                          tokens.typography.secondaryMedium,
                           { color: selected ? tokens.colors.brand : tokens.colors.inkMuted },
                         ]}
                       >
@@ -548,24 +669,34 @@ export function DrachmaExpensesScreen() {
                       />
                     </View>
 
-                    <ProgressBar
-                      progress={progress}
-                      tone={isComplete ? "brand" : "brand"}
-                      accessibilityLabel={`${plan.title} progress`}
-                    />
-
-                    <View style={styles.emiMetaRow}>
-                      <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: tokens.colors.inkMuted }]}>
-                        {plan.nextDueInstallment
-                          ? `Next due ${formatDateLabel(plan.nextDueInstallment.due_date)}`
-                          : "All installments paid"}
-                      </Text>
-                      <Text style={[tokens.typography.secondaryStrong, tokens.tabularNums, { color: tokens.colors.ink }]}>
-                        Left: {formatCurrency(plan.remainingAmount, currencyCode)}
-                      </Text>
+                    <View style={{ gap: tokens.spacing.xs }}>
+                      <ProgressBar
+                        progress={progress}
+                        tone={isComplete ? "brand" : "brand"}
+                        accessibilityLabel={`${plan.title} progress`}
+                      />
+                      <View style={styles.emiMetaRow}>
+                        <Text style={[tokens.typography.secondary, tokens.tabularNums, { color: tokens.colors.inkMuted }]}>
+                          {plan.nextDueInstallment
+                            ? `Next due ${formatDateLabel(plan.nextDueInstallment.due_date)}`
+                            : "All installments paid"}
+                        </Text>
+                        <Text style={[tokens.typography.secondaryStrong, tokens.tabularNums, { color: tokens.colors.ink }]}>
+                          Left: {formatCurrency(plan.remainingAmount, currencyCode)}
+                        </Text>
+                      </View>
                     </View>
 
-                    <View style={styles.emiSyncRow}>
+                    <View
+                      style={[
+                        styles.emiSyncRow,
+                        {
+                          borderTopColor: tokens.colors.line,
+                          borderTopWidth: StyleSheet.hairlineWidth,
+                          paddingTop: tokens.spacing.sm,
+                        },
+                      ]}
+                    >
                       <Text style={[tokens.typography.secondary, { color: tokens.colors.inkMuted, flex: 1 }]}>
                         Sync paid installments to Expenses
                       </Text>
@@ -587,8 +718,9 @@ export function DrachmaExpensesScreen() {
                           size="compact"
                           icon="check"
                           flex
+                          disabled={busyEmiId === plan.nextDueInstallment.id || busyEmiId === plan.id}
                           onPress={() =>
-                            void actions.toggleEmiInstallment(
+                            void handleToggleInstallment(
                               plan.nextDueInstallment!.id,
                               plan.sync_to_expenses === 1,
                             )
@@ -606,27 +738,37 @@ export function DrachmaExpensesScreen() {
                         label="Delete"
                         variant="dangerText"
                         size="compact"
-                        onPress={() => void actions.deleteEmiPlan(plan.id)}
+                        disabled={busyEmiId === plan.id}
+                        onPress={() => handleDeleteEmiPlan(plan.id, plan.title)}
                       />
                     </View>
 
                     {isExpanded ? (
-                      <View style={{ gap: tokens.spacing.xs, paddingTop: tokens.spacing.xs }}>
+                      <View
+                        style={{
+                          gap: tokens.spacing.xs,
+                          paddingTop: tokens.spacing.sm,
+                          borderTopWidth: StyleSheet.hairlineWidth,
+                          borderTopColor: tokens.colors.line,
+                        }}
+                      >
                         {plan.installments.map((inst) => {
                           const paid = inst.is_paid === 1;
                           return (
                             <Pressable
                               key={inst.id}
                               accessibilityRole="button"
+                              disabled={busyEmiId === inst.id || busyEmiId === plan.id}
                               onPress={() =>
-                                void actions.toggleEmiInstallment(inst.id, plan.sync_to_expenses === 1)
+                                void handleToggleInstallment(inst.id, plan.sync_to_expenses === 1)
                               }
-                              style={[
+                              style={({ pressed }) => [
                                 styles.instRow,
                                 {
-                                  borderColor: tokens.colors.line,
+                                  borderColor: paid ? `${tokens.colors.brand}33` : tokens.colors.line,
                                   backgroundColor: paid ? tokens.colors.brandTint : tokens.colors.bg,
                                   borderRadius: tokens.radius.control,
+                                  opacity: pressed ? 0.8 : 1,
                                 },
                               ]}
                             >
@@ -635,7 +777,7 @@ export function DrachmaExpensesScreen() {
                                 size="inline"
                                 color={paid ? tokens.colors.brand : tokens.colors.inkMuted}
                               />
-                              <View style={{ flex: 1 }}>
+                              <View style={{ flex: 1, gap: 1 }}>
                                 <Text style={[tokens.typography.secondaryStrong, { color: tokens.colors.ink }]}>
                                   Installment #{inst.installment_number}
                                 </Text>
@@ -645,7 +787,13 @@ export function DrachmaExpensesScreen() {
                                   {inst.synced_expense_id ? " · Synced" : ""}
                                 </Text>
                               </View>
-                              <Text style={[tokens.typography.secondaryStrong, tokens.tabularNums, { color: tokens.colors.ink }]}>
+                              <Text
+                                style={[
+                                  tokens.typography.secondaryStrong,
+                                  tokens.tabularNums,
+                                  { color: paid ? tokens.colors.brand : tokens.colors.ink },
+                                ]}
+                              >
                                 {formatCurrency(inst.amount, currencyCode)}
                               </Text>
                             </Pressable>
@@ -672,15 +820,17 @@ export function DrachmaExpensesScreen() {
           setExpensePrefill(null);
         }}
         onSave={async (payload) => {
-          if (payload.id) {
-            await actions.updateExpense(payload.id, payload);
-          } else {
-            await actions.createExpense(payload);
+          const ok = payload.id
+            ? await actions.updateExpense(payload.id, payload)
+            : await actions.createExpense(payload);
+          if (!ok) {
+            return false;
           }
           const month = payload.date.slice(0, 7);
           if (month !== state.monthKey) {
             await setMonthKey(month);
           }
+          return true;
         }}
         onDelete={actions.deleteExpense}
       />
@@ -712,8 +862,8 @@ export function DrachmaExpensesScreen() {
 const styles = StyleSheet.create({
   quickCard: {
     borderWidth: 1,
-    padding: 14,
-    gap: 10,
+    padding: 12,
+    gap: 8,
   },
   quickInputRow: {
     flexDirection: "row",
@@ -722,20 +872,44 @@ const styles = StyleSheet.create({
   quickInput: {
     flex: 1,
     minHeight: 44,
+    borderWidth: 1,
     paddingHorizontal: 12,
   },
   previewRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingTop: 4,
+    justifyContent: "space-between",
     gap: 8,
+  },
+  previewChip: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    gap: 6,
   },
   dayBar: {
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
     paddingHorizontal: 8,
-    paddingVertical: 10,
+    paddingVertical: 8,
+  },
+  dayCenter: {
+    flex: 1,
+    alignItems: "center",
+    gap: 2,
+  },
+  dayTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  todayPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
   },
   iconHit: {
     width: 44,
@@ -743,13 +917,22 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  searchInput: {
+  searchBox: {
+    flexDirection: "row",
+    alignItems: "center",
     minHeight: 44,
     borderWidth: 1,
     paddingHorizontal: 12,
+    gap: 8,
+  },
+  searchInput: {
+    flex: 1,
+    minHeight: 42,
   },
   filterChip: {
     borderWidth: 1,
+    minHeight: 44,
+    justifyContent: "center",
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
@@ -768,7 +951,7 @@ const styles = StyleSheet.create({
   catBadge: {
     width: 40,
     height: 40,
-    borderRadius: 10,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -776,7 +959,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 8,
+    gap: 12,
   },
   expMetaRow: {
     flexDirection: "row",
@@ -784,10 +967,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   receiptBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: 6,
-    borderWidth: 1,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -821,8 +1003,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     gap: 10,
   },
 });

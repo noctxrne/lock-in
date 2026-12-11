@@ -43,7 +43,8 @@ function toTimeMinutes(value: string) {
 }
 
 function escapeCsvCell(value: string | number | boolean | null | undefined): string {
-  const str = String(value ?? "");
+  const raw = String(value ?? "");
+  const str = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   if (/[",\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
