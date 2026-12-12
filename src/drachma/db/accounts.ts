@@ -210,7 +210,8 @@ export async function updateAccountSyncConfig(
   if (cleanedEndpoint && !/^https?:\/\/.+/i.test(cleanedEndpoint)) {
     throw new Error("Enter a valid http:// or https:// sync URL.");
   }
-  const cleanedToken = syncToken?.trim() ? syncToken.trim() : null;
+  const normalizedToken = syncToken?.trim().replace(/^Bearer\s+/i, "").trim();
+  const cleanedToken = normalizedToken ? normalizedToken : null;
   await withTransaction(async (tx) => {
     await tx.runAsync(
       "UPDATE drachma_accounts SET sync_endpoint = ?, sync_token = ?, updated_at = ? WHERE id = ?",
@@ -222,13 +223,19 @@ export async function updateAccountSyncConfig(
 export async function connectWithSyncEndpoint(params: {
   syncEndpoint: string;
   syncToken?: string | null;
+  email?: string | null;
   currencyCode?: CurrencyCode;
 }): Promise<{ account: DrachmaAccount; syncResult: SyncExecutionResult }> {
   const cleanedEndpoint = params.syncEndpoint.trim();
   if (!/^https?:\/\/.+/i.test(cleanedEndpoint)) {
     throw new Error("Enter a valid http:// or https:// sync URL.");
   }
-  const cleanedToken = params.syncToken?.trim() ? params.syncToken.trim() : null;
+  const normalizedToken = params.syncToken?.trim().replace(/^Bearer\s+/i, "").trim();
+  const cleanedToken = normalizedToken ? normalizedToken : null;
+  const providedEmail = params.email?.trim().toLowerCase() ?? "";
+  if (providedEmail && !providedEmail.includes("@")) {
+    throw new Error("Enter a valid account email address.");
+  }
   let hostLabel = "Drachma Cloud";
   let hostEmail = `cloud-${Date.now().toString(36)}@drachma.sync`;
   try {
@@ -241,18 +248,26 @@ export async function connectWithSyncEndpoint(params: {
     throw new Error("Enter a valid sync endpoint URL.");
   }
 
+  const targetEmail = providedEmail || hostEmail;
+  const targetName = providedEmail ? providedEmail.split("@")[0] || hostLabel : hostLabel;
+
   const db = await getDb();
-  const existing = await db.getFirstAsync<DrachmaAccount>(
-    `${ACCOUNT_SELECT_SQL} WHERE sync_endpoint = ? LIMIT 1`,
-    [cleanedEndpoint],
-  );
+  const existing = providedEmail
+    ? await db.getFirstAsync<DrachmaAccount>(
+        `${ACCOUNT_SELECT_SQL} WHERE lower(email) = ? LIMIT 1`,
+        [targetEmail],
+      )
+    : await db.getFirstAsync<DrachmaAccount>(
+        `${ACCOUNT_SELECT_SQL} WHERE sync_endpoint = ? LIMIT 1`,
+        [cleanedEndpoint],
+      );
 
   if (existing) {
     await withTransaction(async (tx) => {
       await tx.runAsync("UPDATE drachma_accounts SET is_active = 0");
       await tx.runAsync(
-        "UPDATE drachma_accounts SET is_active = 1, sync_token = ?, updated_at = ? WHERE id = ?",
-        [cleanedToken, nowIso(), existing.id],
+        "UPDATE drachma_accounts SET is_active = 1, sync_endpoint = ?, sync_token = ?, updated_at = ? WHERE id = ?",
+        [cleanedEndpoint, cleanedToken, nowIso(), existing.id],
       );
     });
     const syncResult = await syncAccountData(existing.id);
@@ -269,9 +284,9 @@ export async function connectWithSyncEndpoint(params: {
        VALUES (?, ?, ?, ?, 1, ?, ?, NULL, NULL, ?, ?)`,
       [
         id,
-        hostLabel,
-        hostEmail,
-        hashPassword(hostEmail, ""),
+        targetName,
+        targetEmail,
+        hashPassword(targetEmail, ""),
         cleanedEndpoint,
         cleanedToken,
         timestamp,
@@ -531,7 +546,25 @@ export async function syncAccountData(accountId: string): Promise<SyncExecutionR
     });
 
     if (!response.ok) {
-      throw new Error(`Sync endpoint returned HTTP ${response.status}.`);
+      let detail = "";
+      try {
+        const errText = await response.text();
+        if (errText.trim()) {
+          try {
+            const parsed = JSON.parse(errText) as { error?: string; message?: string };
+            detail = parsed.error ?? parsed.message ?? errText.trim();
+          } catch {
+            detail = errText.trim();
+          }
+        }
+      } catch {
+        // Ignore body read error
+      }
+      throw new Error(
+        detail
+          ? `Sync endpoint returned HTTP ${response.status}: ${detail.slice(0, 140)}`
+          : `Sync endpoint returned HTTP ${response.status}.`,
+      );
     }
 
     let serverTime = timestamp;

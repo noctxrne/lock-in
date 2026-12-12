@@ -161,7 +161,7 @@ export function AuditScreen() {
               <Text style={[tokens.typography.label, tokens.tabularNums, { color: tokens.colors.inkMuted }]}>
                 {section.totalLabel}
               </Text>
-            ) : null}
+            ) : undefined}
           </View>
         )}
         renderItem={({ item, index, section }) => (
@@ -203,7 +203,7 @@ export function AuditScreen() {
                 onPress={() => setVisibleLimit((current) => current + PAGE_SIZE)}
               />
             </View>
-          ) : null
+          ) : undefined
         }
         onEndReached={() => {
           if (pagedLogs.length < filteredLogs.length) {

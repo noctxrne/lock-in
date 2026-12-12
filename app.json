@@ -4,13 +4,13 @@
     "slug": "lock-in",
     "owner": "joykriss",
     "version": "1.0.0",
-    "icon": "./assets/app-icon.jpg",
+    "icon": "./assets/app-icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "com.lockin.timetracker",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/app-icon.jpg",
+        "foregroundImage": "./assets/app-icon.png",
         "backgroundColor": "#111111"
       },
       "permissions": [
@@ -24,7 +24,9 @@
       "expo-asset",
       "expo-document-picker",
       "expo-font",
-      "expo-image-picker"
+      "expo-image-picker",
+      "expo-sharing",
+      "expo-status-bar"
     ],
     "ios": {
       "bundleIdentifier": "com.lockin.timetracker",

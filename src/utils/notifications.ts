@@ -20,28 +20,35 @@ export async function requestNotificationPermissions() {
     return false;
   }
 
-  const current = await Notifications.getPermissionsAsync();
-  if (current.granted) {
-    return true;
-  }
+  try {
+    const current = await Notifications.getPermissionsAsync();
+    if (current.granted) {
+      return true;
+    }
 
-  const next = await Notifications.requestPermissionsAsync({
-    android: {
-      allowAlert: true,
-      allowBadge: false,
-      allowSound: false,
-    },
-  });
-
-  if (Platform.OS === "android") {
-    await Notifications.setNotificationChannelAsync("lock-in-default", {
-      name: "Lock-In",
-      importance: Notifications.AndroidImportance.DEFAULT,
-      sound: undefined,
+    const next = await Notifications.requestPermissionsAsync({
+      android: {
+        allowAlert: true,
+        allowBadge: false,
+        allowSound: false,
+      },
     });
-  }
 
-  return next.granted;
+    if (Platform.OS === "android") {
+      try {
+        await Notifications.setNotificationChannelAsync("lock-in-default", {
+          name: "Lock-In",
+          importance: Notifications.AndroidImportance.DEFAULT,
+        });
+      } catch {
+        // Ignore channel setup errors in Expo Go / restricted environments
+      }
+    }
+
+    return next.granted;
+  } catch {
+    return false;
+  }
 }
 
 export async function scheduleAutoPunchOutNotification(date: string, settings: Settings) {
@@ -54,17 +61,21 @@ export async function scheduleAutoPunchOutNotification(date: string, settings: S
     return null;
   }
 
-  return Notifications.scheduleNotificationAsync({
-    content: {
-      title: "Lock-In",
-      body: "Your session has been automatically closed at Work End Time.",
-    },
-    trigger: {
-      channelId: "lock-in-default",
-      type: Notifications.SchedulableTriggerInputTypes.DATE,
-      date: triggerDate,
-    },
-  });
+  try {
+    return await Notifications.scheduleNotificationAsync({
+      content: {
+        title: "Lock-In",
+        body: "Your session has been automatically closed at Work End Time.",
+      },
+      trigger: {
+        channelId: "lock-in-default",
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: triggerDate,
+      },
+    });
+  } catch {
+    return null;
+  }
 }
 
 export async function scheduleBreakWarningNotification(params: {
@@ -85,17 +96,21 @@ export async function scheduleBreakWarningNotification(params: {
   const delaySeconds = params.breakUsedSec === triggerAtUsedSec
     ? 1
     : triggerAtUsedSec - params.breakUsedSec;
-  return Notifications.scheduleNotificationAsync({
-    content: {
-      title: "Break allowance",
-      body: `You have ${params.settings.breakWarningThresholdMinutes} minutes of break time remaining today.`,
-    },
-    trigger: {
-      channelId: "lock-in-default",
-      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-      seconds: Math.max(1, delaySeconds),
-    },
-  });
+  try {
+    return await Notifications.scheduleNotificationAsync({
+      content: {
+        title: "Break allowance",
+        body: `You have ${params.settings.breakWarningThresholdMinutes} minutes of break time remaining today.`,
+      },
+      trigger: {
+        channelId: "lock-in-default",
+        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+        seconds: Math.max(1, delaySeconds),
+      },
+    });
+  } catch {
+    return null;
+  }
 }
 
 export async function cancelAllLockInNotifications() {
@@ -103,5 +118,9 @@ export async function cancelAllLockInNotifications() {
     return;
   }
 
-  await Notifications.cancelAllScheduledNotificationsAsync();
+  try {
+    await Notifications.cancelAllScheduledNotificationsAsync();
+  } catch {
+    // Ignore cancellation errors when notifications are unavailable
+  }
 }

@@ -26,7 +26,7 @@ export function AccountAuthModal({
   onCreateAccount: (params: { name: string; email: string; password: string; currencyCode?: CurrencyCode }) => Promise<boolean | void>;
   onSignIn: (params: { email: string; password: string }) => Promise<boolean | void>;
   onSwitchAccount: (accountId: string) => Promise<boolean | void>;
-  onUpdateSyncConfig: (endpoint: string | null, token?: string | null) => Promise<boolean | void>;
+  onUpdateSyncConfig: (endpoint: string | null, token?: string | null, email?: string | null) => Promise<boolean | void>;
 }) {
   const tokens = useThemeTokens();
   const [tab, setTab] = useState<"Switch" | "Create" | "Sign in" | "Sync URL">(
@@ -37,6 +37,7 @@ export function AccountAuthModal({
   const [password, setPassword] = useState("");
   const [syncUrl, setSyncUrl] = useState("");
   const [syncToken, setSyncToken] = useState("");
+  const [syncEmail, setSyncEmail] = useState("");
   const [showToken, setShowToken] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -49,6 +50,7 @@ export function AccountAuthModal({
     setPassword("");
     setSyncUrl(activeAccount?.sync_endpoint ?? "");
     setSyncToken(activeAccount?.sync_token ?? "");
+    setSyncEmail(activeAccount?.email ?? "");
     setShowToken(false);
     setError(null);
   }, [accounts.length, activeAccount, visible]);
@@ -104,7 +106,11 @@ export function AccountAuthModal({
     setError(null);
     setSubmitting(true);
     try {
-      const ok = await onUpdateSyncConfig(syncUrl.trim() || null, syncToken.trim() || null);
+      const ok = await onUpdateSyncConfig(
+        syncUrl.trim() || null,
+        syncToken.trim() || null,
+        syncEmail.trim() || null,
+      );
       if (ok !== false) {
         onClose();
       } else {
@@ -279,8 +285,24 @@ export function AccountAuthModal({
         {tab === "Sync URL" ? (
           <View style={{ gap: tokens.spacing.sm }}>
             <Text style={[tokens.typography.secondary, { color: tokens.colors.inkMuted }]}>
-              Enter your Drachma sync endpoint URL and Bearer token to connect and sync immediately. Leave blank (when signed in) for offline-first local mode.
+              Enter your Drachma sync endpoint URL, account email, and Bearer token to connect and sync immediately. Leave URL blank (when signed in) for offline-first local mode.
             </Text>
+            {!activeAccount ? (
+              <TextInput
+                accessibilityLabel="Sync account email"
+                value={syncEmail}
+                onChangeText={setSyncEmail}
+                autoCapitalize="none"
+                keyboardType="email-address"
+                placeholder="Your Drachma account email"
+                placeholderTextColor={tokens.colors.inkMuted}
+                style={[
+                  styles.input,
+                  tokens.typography.body,
+                  { color: tokens.colors.ink, backgroundColor: tokens.colors.surfaceAlt, borderRadius: tokens.radius.control },
+                ]}
+              />
+            ) : null}
             <TextInput
               accessibilityLabel="Sync endpoint URL"
               value={syncUrl}

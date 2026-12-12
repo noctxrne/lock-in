@@ -105,7 +105,7 @@ type DrachmaContextValue = {
     signInAccount: (params: { email: string; password: string }) => Promise<boolean>;
     switchAccount: (accountId: string) => Promise<boolean>;
     signOutAccount: () => Promise<boolean>;
-    updateSyncConfig: (endpoint: string | null, token?: string | null) => Promise<boolean>;
+    updateSyncConfig: (endpoint: string | null, token?: string | null, email?: string | null) => Promise<boolean>;
     syncNow: () => Promise<SyncExecutionResult | null>;
     compactStorage: () => Promise<void>;
     updateCurrency: (currencyCode: CurrencyCode) => Promise<boolean>;
@@ -360,7 +360,7 @@ export function DrachmaProvider({
           runAction(async () => {
             await signOutAccount();
           }, "Signed out."),
-        updateSyncConfig: async (endpoint, token) => {
+        updateSyncConfig: async (endpoint, token, email) => {
           try {
             const cleanedEndpoint = endpoint?.trim() || null;
             if (!state.account) {
@@ -370,6 +370,7 @@ export function DrachmaProvider({
               const res = await connectWithSyncEndpoint({
                 syncEndpoint: cleanedEndpoint,
                 syncToken: token,
+                email,
               });
               await loadFor(state.monthKey, state.selectedYear, false);
               pushToast("success", res.syncResult.message);

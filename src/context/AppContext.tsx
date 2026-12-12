@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { AppState as RNAppState, InteractionManager, Platform, useColorScheme } from "react-native";
+import { AppState as RNAppState, Platform, useColorScheme } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import { listAuditLogs } from "@/db/audit";
 import { saveDayNote } from "@/db/dayNotes";
@@ -306,7 +306,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const [settings, activeSession, auditLogs, todayLeave] = await Promise.all([
         getSettings(),
         getActiveSession(),
-        listAuditLogs(200),
+        listAuditLogs(100),
         getPaidLeaveByDate(getTodayDateKey(new Date())),
       ]);
 
@@ -325,15 +325,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [loadMonth, loadReport, pushToast]);
 
   useEffect(() => {
-    const task = InteractionManager.runAfterInteractions(() => {
+    const timer = setTimeout(() => {
       void (async () => {
         const granted = await requestNotificationPermissions();
         dispatch({ type: "SET_NOTIFICATION_PERMISSION", payload: granted });
         await refreshAll();
       })();
-    });
+    }, 0);
     return () => {
-      task.cancel();
+      clearTimeout(timer);
     };
   }, [refreshAll]);
 
